@@ -1,0 +1,21 @@
+# 数据库连接与项目根目录 PostgreSQL.env 保持一致
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/postgres
+    username: postgres
+    password: ku1neh1sa
+    driver-class-name: org.postgresql.Driver
+
+waternet:
+  jwt:
+    secret: waternet-jwt-secret-change-in-production-2026-min-32-chars
+    access-token-expire-hours: 2
+    refresh-token-expire-days: 7
+    max-login-attempts: 5
+    lock-duration-minutes: 15
+    renew-threshold-minutes: 30
+  zmq:
+    bind-address: tcp://127.0.0.1:5555
+  mqtt:
+    broker-url: tcp://127.0.0.1:1883
+    client-id: waternet-java-backend

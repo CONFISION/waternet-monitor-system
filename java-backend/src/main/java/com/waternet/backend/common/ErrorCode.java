@@ -1,0 +1,51 @@
+package com.waternet.backend.common;
+
+/**
+ * 业务错误码枚举，统一前后端异常识别。
+ */
+public enum ErrorCode {
+
+    SUCCESS(0, "操作成功"),
+    BAD_REQUEST(400, "请求参数错误"),
+    UNAUTHORIZED(401, "未登录或令牌无效"),
+    FORBIDDEN(403, "无访问权限"),
+    NOT_FOUND(404, "资源不存在"),
+    ACCOUNT_LOCKED(1001, "账号已锁定，请稍后再试"),
+    MUST_CHANGE_PASSWORD(1002, "请先修改密码"),
+    LOGIN_FAILED(1003, "用户名或密码错误"),
+    TOKEN_EXPIRED(1004, "令牌已过期"),
+    TOKEN_INVALID(1005, "令牌无效"),
+    PASSWORD_FORMAT_INVALID(1006, "密码格式不符合要求"),
+    USER_EXISTS(1007, "用户名已存在"),
+    USER_DISABLED(1008, "账号已禁用"),
+    DEVICE_NOT_FOUND(2001, "设备不存在"),
+    MQTT_CLIENT_ID_EXISTS(2002, "设备接入标识已存在"),
+    DEVICE_TYPE_INVALID(2003, "设备类型不合法"),
+    ZONE_NOT_FOUND(2004, "DMA分区不存在"),
+    DEVICE_HAS_RELATIONS(2005, "该设备存在关联数据，禁止删除"),
+
+    // DMA 统计分析模块（3001~3099）
+    STAT_DATE_INVALID(3001, "统计日期不合法"),
+    STAT_NO_INFLOW_DATA(3002, "该分区无进水监测数据，无法计算产销差"),
+    STAT_CONFIG_HOUR_INVALID(3003, "统计时段配置不合法，起始小时须小于结束小时"),
+    STAT_PERIOD_INVALID(3004, "统计周期类型不合法"),
+    STAT_TREND_DAYS_INVALID(3005, "趋势查询天数须在 1~365 范围内"),
+
+    INTERNAL_ERROR(500, "服务器内部错误");
+
+    private final int code;
+    private final String message;
+
+    ErrorCode(int code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+
+    public int getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+}
