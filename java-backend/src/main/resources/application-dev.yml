@@ -15,7 +15,18 @@ waternet:
     lock-duration-minutes: 15
     renew-threshold-minutes: 30
   zmq:
-    bind-address: tcp://127.0.0.1:5555
+    enabled: true
+    connect-address: tcp://127.0.0.1:5555
+    reconnect-interval-ms: 5000
+    recv-timeout-ms: 1000
+    thread-restart-delay-ms: 3000
+    topic:
+      cpp-flow-agg: FLOW_AGG      # 对齐 ZmqMessageProtocol.TOPIC_FLOW_AGG
+      python-ai-alarm: AI_ALARM   # 对齐 ZmqMessageProtocol.TOPIC_AI_ALARM
+    dedup:
+      msg-id-cache-minutes: 30
+    alarm:
+      duplicate-window-minutes: 5
   mqtt:
     broker-url: tcp://127.0.0.1:1883
     client-id: waternet-java-backend

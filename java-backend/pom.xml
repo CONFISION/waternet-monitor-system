@@ -22,7 +22,6 @@
         <mybatis-plus.version>3.5.9</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <jeromq.version>0.6.0</jeromq.version>
-        <protobuf.version>4.29.3</protobuf.version>
         <paho.version>1.2.5</paho.version>
         <lombok.version>1.18.38</lombok.version>
     </properties>
@@ -84,11 +83,7 @@
             <artifactId>jeromq</artifactId>
             <version>${jeromq.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.google.protobuf</groupId>
-            <artifactId>protobuf-java</artifactId>
-            <version>${protobuf.version}</version>
-        </dependency>
+        <!-- MQTT 客户端：第三阶段 IoT 数据接入模块使用，当前仅占位依赖 -->
         <dependency>
             <groupId>org.eclipse.paho</groupId>
             <artifactId>org.eclipse.paho.client.mqttv3</artifactId>

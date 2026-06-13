@@ -158,6 +158,10 @@ public class AuthDataInitializer implements CommandLineRunner {
         ids.put("btn:pressure:config-edit", insertPerm("btn:pressure:config-edit", "编辑压力参数", PermissionType.BUTTON, menuPressureId, null, null, 98));
         ids.put("btn:pressure:reset",       insertPerm("btn:pressure:reset",       "重置压力参数", PermissionType.BUTTON, menuPressureId, null, null, 99));
 
+        // ── ZeroMQ 跨语言消息订阅模块 ────────────────────────────
+        ids.put("api:zmq:status",    insertPerm("api:zmq:status",    "ZeroMQ连接状态", PermissionType.API, null, null, "/api/zmq/status",    100));
+        ids.put("api:zmq:dashboard", insertPerm("api:zmq:dashboard", "实时看板快照",   PermissionType.API, null, null, "/api/zmq/dashboard", 101));
+
         return ids;
     }
 
@@ -186,7 +190,8 @@ public class AuthDataInitializer implements CommandLineRunner {
                 "api:dma:zone-list", "api:dma:flow-single-day", "api:dma:flow-single-trend",
                 "api:dma:flow-all-day", "api:dma:balance-single", "api:dma:balance-all",
                 "api:dma:balance-trend", "api:dma:config-view",
-                "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list"
+                "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list",
+                "api:zmq:dashboard"
         );
         for (String code : normalPerms) {
             linkRole(UserRole.NORMAL_USER.getId(), permIds.get(code));
