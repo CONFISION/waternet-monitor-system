@@ -13,12 +13,36 @@ export function hasPermission(permissions: string[], code: string): boolean {
  * 后端 PermissionType.MENU = 1
  */
 export function extractMenuRoutes(menus: PermissionTreeNode[]): PermissionTreeNode[] {
+  const seen = new Set<string>()
   return menus
     .filter((m) => m.type === 1 && m.routePath)
+    .filter((m) => {
+      const path = m.routePath!
+      if (seen.has(path)) return false
+      seen.add(path)
+      return true
+    })
     .map((m) => ({
       ...m,
       children: m.children?.filter((c) => c.type === 1) ?? [],
     }))
+}
+
+/** 递归收集菜单树中全部 routePath，供动态路由注册与守卫校验 */
+export function flattenMenuPaths(menus: PermissionTreeNode[]): string[] {
+  const paths: string[] = []
+  function walk(nodes: PermissionTreeNode[]) {
+    for (const node of nodes) {
+      if (node.type === 1 && node.routePath) {
+        paths.push(node.routePath)
+      }
+      if (node.children?.length) {
+        walk(node.children)
+      }
+    }
+  }
+  walk(menus)
+  return [...new Set(paths)]
 }
 
 /**

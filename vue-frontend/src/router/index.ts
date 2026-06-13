@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { flattenMenuPaths } from '@/utils/permission'
 import { ROUTE_COMPONENT_MAP } from './routes'
 
 /** 静态路由：登录页 + 主布局壳 + 错误页 */
@@ -39,6 +40,9 @@ const router = createRouter({
 /** 是否已根据用户菜单注入动态子路由 */
 let dynamicRoutesReady = false
 
+/** 已注入的动态路由 name，登出/切换账号时移除 */
+const addedRouteNames: string[] = []
+
 /**
  * 根据 RBAC 菜单树向主布局注入子路由。
  * 每个 menu 节点的 routePath 对应一个懒加载页面组件。
@@ -57,14 +61,26 @@ export function setupDynamicRoutes(menuPaths: string[]) {
 
   children.forEach((route) => {
     router.addRoute('Layout', route)
+    if (route.name) {
+      addedRouteNames.push(route.name as string)
+    }
   })
 
   dynamicRoutesReady = true
 }
 
-/** 登出或切换账号时重置动态路由标记（简单场景刷新页面即可） */
+/** 登出或切换账号时移除动态路由并重置标记 */
 export function resetDynamicRoutesFlag() {
+  addedRouteNames.forEach((name) => router.removeRoute(name))
+  addedRouteNames.length = 0
   dynamicRoutesReady = false
+}
+
+function resolveTargetPath(toPath: string, menuPaths: string[]): string {
+  if (toPath === '/' || toPath === '') {
+    return menuPaths[0] ?? '/dashboard'
+  }
+  return toPath
 }
 
 router.beforeEach(async (to, _from, next) => {
@@ -91,15 +107,16 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
+  const menuPaths = flattenMenuPaths(auth.menus)
+
   if (!dynamicRoutesReady) {
-    const paths = auth.menus.map((m) => m.routePath).filter(Boolean) as string[]
-    setupDynamicRoutes(paths)
-    next({ ...to, replace: true })
+    setupDynamicRoutes(menuPaths)
+    // 勿 spread to：首次导航可能已命中 404 通配路由，会携带 NotFound 名称
+    next({ path: resolveTargetPath(to.path, menuPaths), replace: true })
     return
   }
 
-  const allowedPaths = auth.menus.map((m) => m.routePath)
-  if (to.path !== '/' && !allowedPaths.includes(to.path) && to.name !== 'NotFound') {
+  if (to.path !== '/' && !menuPaths.includes(to.path) && to.name !== 'NotFound') {
     next('/403')
     return
   }

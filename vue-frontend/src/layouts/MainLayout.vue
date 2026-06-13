@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter, RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { resetDynamicRoutesFlag } from '@/router'
 import { MENU_ICON_MAP } from '@/router/routes'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
@@ -28,6 +29,7 @@ const appTitle = import.meta.env.VITE_APP_TITLE ?? '智慧供水管网管理系�
 async function handleLogout() {
   await ElMessageBox.confirm('确定退出当前账号？', '提示', { type: 'warning' })
   await auth.logout()
+  resetDynamicRoutesFlag()
   router.push('/login')
 }
 </script>

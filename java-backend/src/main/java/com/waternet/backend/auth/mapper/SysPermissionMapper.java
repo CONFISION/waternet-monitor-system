@@ -23,9 +23,9 @@ public interface SysPermissionMapper extends BaseMapper<SysPermission> {
             """)
     List<String> selectPermissionCodesByRole(@Param("roleId") Short roleId);
 
-    /** 查询角色及其父角色继承的全部权限明细 */
+    /** 查询角色及其父角色继承的全部权限明细（去重） */
     @Select("""
-            SELECT p.*
+            SELECT DISTINCT ON (p.permission_id) p.*
             FROM sys_permission p
             JOIN sys_role_permission rp ON p.permission_id = rp.permission_id
             JOIN sys_role r ON rp.role_id = r.role_id
@@ -34,7 +34,7 @@ public interface SysPermissionMapper extends BaseMapper<SysPermission> {
               AND (rp.role_id = #{roleId}
                    OR rp.role_id = (SELECT parent_role_id FROM sys_role
                                     WHERE role_id = #{roleId} AND is_delete = FALSE))
-            ORDER BY p.sort_order
+            ORDER BY p.permission_id, p.sort_order
             """)
     List<SysPermission> selectPermissionsByRole(@Param("roleId") Short roleId);
 }

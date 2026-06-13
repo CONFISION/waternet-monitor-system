@@ -18,7 +18,7 @@ const treeRef = ref<InstanceType<typeof ElTree>>()
 
 async function loadRoles() {
   roles.value = await fetchRoleList()
-  if (roles.value.length && !selectedRoleId.value) {
+  if (roles.value.length && selectedRoleId.value === null) {
     selectedRoleId.value = roles.value[0].roleId
     await loadRolePerms()
   }
@@ -29,7 +29,7 @@ async function loadPermTree() {
 }
 
 async function loadRolePerms() {
-  if (!selectedRoleId.value) return
+  if (selectedRoleId.value === null) return
   loading.value = true
   try {
     checkedPermIds.value = await fetchRolePermissionIds(selectedRoleId.value)
@@ -39,7 +39,7 @@ async function loadRolePerms() {
 }
 
 async function savePermissions() {
-  if (!selectedRoleId.value || !treeRef.value) return
+  if (selectedRoleId.value === null || !treeRef.value) return
   const ids = treeRef.value.getCheckedKeys(false) as number[]
   await assignRolePermissions(selectedRoleId.value, ids)
   ElMessage.success('权限已保存')
@@ -54,7 +54,7 @@ onMounted(async () => {
   <div class="page-container">
     <div class="page-header">
       <h2>角色权限</h2>
-      <el-button v-if="auth.hasPerm('api:role:assign-perm')" type="primary" :disabled="!selectedRoleId" @click="savePermissions">
+      <el-button v-if="auth.hasPerm('api:role:assign-perm')" type="primary" :disabled="selectedRoleId === null" @click="savePermissions">
         保存权限
       </el-button>
     </div>
@@ -70,7 +70,7 @@ onMounted(async () => {
 
       <el-tree
         ref="treeRef"
-        :key="selectedRoleId ?? 0"
+        :key="'role-' + (selectedRoleId ?? 'none')"
         v-loading="loading"
         :data="permTree"
         show-checkbox

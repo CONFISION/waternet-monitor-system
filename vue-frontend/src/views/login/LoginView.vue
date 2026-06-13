@@ -3,6 +3,8 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { resetDynamicRoutesFlag, setupDynamicRoutes } from '@/router'
+import { flattenMenuPaths } from '@/utils/permission'
 
 const route = useRoute()
 const router = useRouter()
@@ -27,6 +29,8 @@ async function handleLogin() {
     } else {
       ElMessage.success('登录成功')
     }
+    resetDynamicRoutesFlag()
+    setupDynamicRoutes(flattenMenuPaths(auth.menus))
     const redirect = (route.query.redirect as string) || '/dashboard'
     router.push(redirect)
   } finally {
