@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { ElTree } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
@@ -28,11 +28,19 @@ async function loadPermTree() {
   permTree.value = await fetchPermissionTree()
 }
 
+async function syncTreeCheckedKeys() {
+  await nextTick()
+  treeRef.value?.setCheckedKeys(checkedPermIds.value, false)
+}
+
 async function loadRolePerms() {
   if (selectedRoleId.value === null) return
   loading.value = true
+  checkedPermIds.value = []
+  await syncTreeCheckedKeys()
   try {
     checkedPermIds.value = await fetchRolePermissionIds(selectedRoleId.value)
+    await syncTreeCheckedKeys()
   } finally {
     loading.value = false
   }
@@ -46,7 +54,9 @@ async function savePermissions() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadRoles(), loadPermTree()])
+  // 先渲染权限树，再加载角色勾选，避免 default-checked-keys 与异步数据竞态
+  await loadPermTree()
+  await loadRoles()
 })
 </script>
 
@@ -70,13 +80,11 @@ onMounted(async () => {
 
       <el-tree
         ref="treeRef"
-        :key="'role-' + (selectedRoleId ?? 'none')"
         v-loading="loading"
         :data="permTree"
         show-checkbox
         node-key="id"
         :props="{ label: 'name', children: 'children' }"
-        :default-checked-keys="checkedPermIds"
         :check-strictly="true"
       />
     </div>

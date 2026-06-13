@@ -56,7 +56,7 @@ SourcesCode/
 - **JDK 25**（LTS）
 - **Maven 3.9+**
 - **Node.js 20+**、npm
-- **PostgreSQL 15+**，并安装 **PostGIS**、**TimescaleDB** 扩展
+- **PostgreSQL 18+**，并安装 **PostGIS**、**TimescaleDB** 扩展
 
 > Spring Boot 需 **3.5+** 才支持 JDK 25。若使用 3.2.x 会出现 `Unsupported class file major version 69` 启动失败。
 
