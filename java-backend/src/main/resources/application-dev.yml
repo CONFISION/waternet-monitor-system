@@ -19,3 +19,7 @@ waternet:
   mqtt:
     broker-url: tcp://127.0.0.1:1883
     client-id: waternet-java-backend
+  pressure:
+    default-config-classpath: classpath:default-config.yml
+    user-config-file: ./config/config.yml
+    user-config-template-classpath: classpath:config.yml

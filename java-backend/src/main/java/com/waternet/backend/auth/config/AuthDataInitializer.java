@@ -142,6 +142,22 @@ public class AuthDataInitializer implements CommandLineRunner {
         ids.put("btn:dma:balance-stat", insertPerm("btn:dma:balance-stat", "触发产销差计算", PermissionType.BUTTON, menuDmaId, null, null, 80));
         ids.put("btn:dma:config-edit",  insertPerm("btn:dma:config-edit",  "修改统计配置",   PermissionType.BUTTON, menuDmaId, null, null, 81));
 
+        // ── 管网压力调度参数配置模块菜单 ─────────────────────────
+        ids.put("menu:pressure-config", insertPerm("menu:pressure-config", "压力调度配置", PermissionType.MENU, null, "/pressure/config", null, 8));
+
+        Integer menuPressureId = ids.get("menu:pressure-config");
+        ids.put("api:pressure:global-view",   insertPerm("api:pressure:global-view",   "查看全局压力参数",   PermissionType.API, null, null, "/api/pressure/global",        90));
+        ids.put("api:pressure:zone-view",     insertPerm("api:pressure:zone-view",     "查看分区压力参数",   PermissionType.API, null, null, "/api/pressure/zone/*",        91));
+        ids.put("api:pressure:zone-list",     insertPerm("api:pressure:zone-list",     "分页查询分区参数",   PermissionType.API, null, null, "/api/pressure/zone/list",   92));
+        ids.put("api:pressure:global-update", insertPerm("api:pressure:global-update", "修改全局压力参数",   PermissionType.API, null, null, "/api/pressure/global",        93));
+        ids.put("api:pressure:zone-update",   insertPerm("api:pressure:zone-update",   "修改分区压力参数",   PermissionType.API, null, null, "/api/pressure/zone/*",        94));
+        ids.put("api:pressure:status-update", insertPerm("api:pressure:status-update", "切换分区参数状态",   PermissionType.API, null, null, "/api/pressure/status/*",    95));
+        ids.put("api:pressure:reset-global",  insertPerm("api:pressure:reset-global",  "重置全局压力参数",   PermissionType.API, null, null, "/api/pressure/reset/global",  96));
+        ids.put("api:pressure:reset-zone",    insertPerm("api:pressure:reset-zone",    "重置分区压力参数",   PermissionType.API, null, null, "/api/pressure/reset/*",       97));
+
+        ids.put("btn:pressure:config-edit", insertPerm("btn:pressure:config-edit", "编辑压力参数", PermissionType.BUTTON, menuPressureId, null, null, 98));
+        ids.put("btn:pressure:reset",       insertPerm("btn:pressure:reset",       "重置压力参数", PermissionType.BUTTON, menuPressureId, null, null, 99));
+
         return ids;
     }
 
@@ -163,12 +179,14 @@ public class AuthDataInitializer implements CommandLineRunner {
     private void seedRolePermissions(Map<String, Integer> permIds) {
         // 普通用户：首页 + GIS + 设备只读 + DMA漏损统计只读 + 数据权限
         List<String> normalPerms = List.of(
-                "menu:dashboard", "menu:gis", "menu:device", "menu:dma-stat", "data:order:own",
+                "menu:dashboard", "menu:gis", "menu:device", "menu:dma-stat", "menu:pressure-config",
+                "data:order:own",
                 "api:device:view", "api:device:list", "api:device:page",
                 "api:device:zone-list", "api:device:statistics",
                 "api:dma:zone-list", "api:dma:flow-single-day", "api:dma:flow-single-trend",
                 "api:dma:flow-all-day", "api:dma:balance-single", "api:dma:balance-all",
-                "api:dma:balance-trend", "api:dma:config-view"
+                "api:dma:balance-trend", "api:dma:config-view",
+                "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list"
         );
         for (String code : normalPerms) {
             linkRole(UserRole.NORMAL_USER.getId(), permIds.get(code));

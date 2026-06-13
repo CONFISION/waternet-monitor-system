@@ -31,6 +31,11 @@ public enum ErrorCode {
     STAT_PERIOD_INVALID(3004, "统计周期类型不合法"),
     STAT_TREND_DAYS_INVALID(3005, "趋势查询天数须在 1~365 范围内"),
 
+    // 压力调度参数配置模块（3101~3199）
+    PRESSURE_VALUE_OUT_OF_RANGE(3101, "压力数值超出合法范围（0~1.6MPa）"),
+    PRESSURE_UPPER_LESS_THAN_LOWER(3102, "压力上限不能小于压力下限，请重新填写"),
+    PRESSURE_CONFIG_IO_ERROR(3103, "配置文件操作异常，请检查文件权限"),
+
     INTERNAL_ERROR(500, "服务器内部错误");
 
     private final int code;
