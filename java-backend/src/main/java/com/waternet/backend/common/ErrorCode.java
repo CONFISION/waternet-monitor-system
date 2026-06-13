@@ -36,6 +36,11 @@ public enum ErrorCode {
     PRESSURE_UPPER_LESS_THAN_LOWER(3102, "压力上限不能小于压力下限，请重新填写"),
     PRESSURE_CONFIG_IO_ERROR(3103, "配置文件操作异常，请检查文件权限"),
 
+    // 抢修工单模块（3201~3299）
+    ORDER_NOT_FOUND(3201, "抢修工单不存在"),
+    ORDER_STATUS_INVALID(3202, "工单状态不合法"),
+    ORDER_LEAK_LEVEL_INVALID(3203, "漏损等级不合法"),
+
     INTERNAL_ERROR(500, "服务器内部错误");
 
     private final int code;

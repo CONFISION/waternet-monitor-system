@@ -1,0 +1,191 @@
+package com.waternet.backend.order.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.waternet.backend.common.BusinessException;
+import com.waternet.backend.common.ErrorCode;
+import com.waternet.backend.common.PageResult;
+import com.waternet.backend.device.enums.DeviceType;
+import com.waternet.backend.entity.DmaZone;
+import com.waternet.backend.entity.PipeDevice;
+import com.waternet.backend.entity.RepairOrder;
+import com.waternet.backend.mapper.DmaZoneMapper;
+import com.waternet.backend.mapper.PipeDeviceMapper;
+import com.waternet.backend.mapper.RepairOrderMapper;
+import com.waternet.backend.order.dto.request.RepairOrderPageQuery;
+import com.waternet.backend.order.dto.response.RepairOrderResponse;
+import com.waternet.backend.order.dto.response.RepairOrderStatisticsResponse;
+import com.waternet.backend.order.enums.OrderStatus;
+import com.waternet.backend.zeromq.enums.LeakLevel;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 抢修工单查询服务（只读，不含创建逻辑）。
+ *
+ * <p>创建由 {@link com.waternet.backend.zeromq.service.RepairOrderCreateService} 在
+ * 收到 Python {@code AI_ALARM} 消息时自动触发。</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class RepairOrderQueryService {
+
+    private final RepairOrderMapper repairOrderMapper;
+    private final PipeDeviceMapper pipeDeviceMapper;
+    private final DmaZoneMapper dmaZoneMapper;
+
+    /**
+     * 分页查询工单，支持按设备、状态、漏损等级筛选，按创建时间倒序。
+     */
+    public PageResult<RepairOrderResponse> page(RepairOrderPageQuery query) {
+        validateFilters(query);
+
+        LambdaQueryWrapper<RepairOrder> wrapper = buildFilterWrapper(query)
+                .orderByDesc(RepairOrder::getCreateTime);
+
+        Page<RepairOrder> page = repairOrderMapper.selectPage(
+                new Page<>(query.getPage(), query.getSize()), wrapper);
+
+        List<RepairOrderResponse> records = page.getRecords().stream()
+                .map(this::toResponse)
+                .toList();
+
+        return PageResult.<RepairOrderResponse>builder()
+                .records(records)
+                .total(page.getTotal())
+                .page(page.getCurrent())
+                .size(page.getSize())
+                .build();
+    }
+
+    /** 按工单 ID 查询详情 */
+    public RepairOrderResponse getById(UUID orderId) {
+        RepairOrder order = loadOrder(orderId);
+        return toResponse(order);
+    }
+
+    /**
+     * 按设备 ID 查询关联工单列表（联调验证重复预警抑制时使用）。
+     * <p>按创建时间倒序，最多返回 50 条。</p>
+     */
+    public List<RepairOrderResponse> listByDevice(String deviceId) {
+        if (!StringUtils.hasText(deviceId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "设备ID不能为空");
+        }
+
+        List<RepairOrder> orders = repairOrderMapper.selectList(new LambdaQueryWrapper<RepairOrder>()
+                .eq(RepairOrder::getDeviceId, deviceId.trim())
+                .orderByDesc(RepairOrder::getCreateTime)
+                .last("LIMIT 50"));
+
+        return orders.stream().map(this::toResponse).toList();
+    }
+
+    /** 统计各状态工单数量 */
+    public RepairOrderStatisticsResponse statistics() {
+        long pending = countByStatus(OrderStatus.PENDING.getValue());
+        long inProgress = countByStatus(OrderStatus.IN_PROGRESS.getValue());
+        long completed = countByStatus(OrderStatus.COMPLETED.getValue());
+
+        return RepairOrderStatisticsResponse.builder()
+                .total(pending + inProgress + completed)
+                .pending(pending)
+                .inProgress(inProgress)
+                .completed(completed)
+                .build();
+    }
+
+    // ── 私有辅助方法 ─────────────────────────────────────────
+
+    private RepairOrder loadOrder(UUID orderId) {
+        RepairOrder order = repairOrderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BusinessException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        return order;
+    }
+
+    private long countByStatus(short status) {
+        Long count = repairOrderMapper.selectCount(new LambdaQueryWrapper<RepairOrder>()
+                .eq(RepairOrder::getOrderStatus, status));
+        return count != null ? count : 0L;
+    }
+
+    private void validateFilters(RepairOrderPageQuery query) {
+        if (query.getOrderStatus() != null && !OrderStatus.isValid(query.getOrderStatus())) {
+            throw new BusinessException(ErrorCode.ORDER_STATUS_INVALID);
+        }
+        if (query.getLeakLevel() != null && !LeakLevel.isValid(query.getLeakLevel())) {
+            throw new BusinessException(ErrorCode.ORDER_LEAK_LEVEL_INVALID);
+        }
+    }
+
+    private LambdaQueryWrapper<RepairOrder> buildFilterWrapper(RepairOrderPageQuery query) {
+        LambdaQueryWrapper<RepairOrder> wrapper = new LambdaQueryWrapper<>();
+        if (StringUtils.hasText(query.getDeviceId())) {
+            wrapper.eq(RepairOrder::getDeviceId, query.getDeviceId().trim());
+        }
+        if (query.getOrderStatus() != null) {
+            wrapper.eq(RepairOrder::getOrderStatus, query.getOrderStatus());
+        }
+        if (query.getLeakLevel() != null) {
+            wrapper.eq(RepairOrder::getLeakLevel, query.getLeakLevel());
+        }
+        return wrapper;
+    }
+
+    private RepairOrderResponse toResponse(RepairOrder order) {
+        RepairOrderResponse.RepairOrderResponseBuilder builder = RepairOrderResponse.builder()
+                .orderId(order.getOrderId())
+                .deviceId(order.getDeviceId())
+                .leakLevel(order.getLeakLevel())
+                .leakLevelName(leakLevelLabel(order.getLeakLevel()))
+                .leakLocation(order.getLeakLocation())
+                .orderStatus(order.getOrderStatus())
+                .orderStatusName(OrderStatus.labelOf(order.getOrderStatus()))
+                .assignUserId(order.getAssignUserId())
+                .createTime(order.getCreateTime())
+                .finishTime(order.getFinishTime());
+
+        enrichDeviceInfo(builder, order.getDeviceId());
+        return builder.build();
+    }
+
+    private void enrichDeviceInfo(RepairOrderResponse.RepairOrderResponseBuilder builder, String deviceId) {
+        PipeDevice device = pipeDeviceMapper.selectById(deviceId);
+        if (device == null) {
+            return;
+        }
+        builder.zoneId(device.getZoneId());
+        builder.deviceType(device.getDeviceType());
+        builder.deviceTypeName(deviceTypeLabel(device.getDeviceType()));
+
+        DmaZone zone = dmaZoneMapper.selectById(device.getZoneId());
+        if (zone != null) {
+            builder.zoneName(zone.getZoneName());
+        }
+    }
+
+    private String deviceTypeLabel(Short deviceType) {
+        if (!DeviceType.isValid(deviceType)) {
+            return null;
+        }
+        return DeviceType.fromValue(deviceType).getLabel();
+    }
+
+    private String leakLevelLabel(Short leakLevel) {
+        if (!LeakLevel.isValid(leakLevel)) {
+            return null;
+        }
+        for (LeakLevel level : LeakLevel.values()) {
+            if (level.getValue() == leakLevel) {
+                return level.getLabel();
+            }
+        }
+        return null;
+    }
+}

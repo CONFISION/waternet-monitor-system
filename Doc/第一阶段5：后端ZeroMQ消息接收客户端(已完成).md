@@ -229,6 +229,33 @@ socket.send_string('{"version":"1.0","msgId":"...","source":"CPP",...}')
 
 ---
 
+## 工单查询 REST API（联调补充）
+
+Python 推送 `AI_ALARM` 后，可通过以下接口验证工单是否入库及重复抑制是否生效：
+
+| 方法 | 路径 | 功能 | 权限码 |
+| ---- | ---- | ---- | ---- |
+| GET | `/api/order/page` | 分页查询（支持 deviceId / orderStatus / leakLevel 筛选） | `api:order:page` |
+| GET | `/api/order/statistics` | 各状态工单数量统计 | `api:order:statistics` |
+| GET | `/api/order/device/{deviceId}` | 按设备查最近 50 条工单 | `api:order:device-list` |
+| GET | `/api/order/{orderId}` | 工单详情（联查设备/分区） | `api:order:view` |
+
+```markdown
+# 联调：查看待处理工单
+GET /api/order/page?orderStatus=0&page=1&size=10
+Authorization: Bearer <token>
+
+# 联调：验证同一设备 5 分钟内是否重复建单
+GET /api/order/device/{deviceId}
+Authorization: Bearer <token>
+
+# 联调：查看工单概览
+GET /api/order/statistics
+Authorization: Bearer <token>
+```
+
+---
+
 ## 第一阶段 Java 后端完成状态
 
 | 序号 | 模块 | 状态 |

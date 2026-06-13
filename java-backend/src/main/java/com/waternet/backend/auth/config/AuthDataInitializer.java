@@ -162,6 +162,14 @@ public class AuthDataInitializer implements CommandLineRunner {
         ids.put("api:zmq:status",    insertPerm("api:zmq:status",    "ZeroMQ连接状态", PermissionType.API, null, null, "/api/zmq/status",    100));
         ids.put("api:zmq:dashboard", insertPerm("api:zmq:dashboard", "实时看板快照",   PermissionType.API, null, null, "/api/zmq/dashboard", 101));
 
+        // ── 抢修工单查询模块（联调 / 前端只读） ───────────────────
+        ids.put("menu:repair-order", insertPerm("menu:repair-order", "抢修工单", PermissionType.MENU, null, "/order/list", null, 9));
+
+        ids.put("api:order:page",       insertPerm("api:order:page",       "工单分页查询", PermissionType.API, null, null, "/api/order/page",       110));
+        ids.put("api:order:view",       insertPerm("api:order:view",       "工单详情",     PermissionType.API, null, null, "/api/order/*",          111));
+        ids.put("api:order:device-list",insertPerm("api:order:device-list","设备工单查询", PermissionType.API, null, null, "/api/order/device/*",   112));
+        ids.put("api:order:statistics", insertPerm("api:order:statistics", "工单数量统计", PermissionType.API, null, null, "/api/order/statistics", 113));
+
         return ids;
     }
 
@@ -183,7 +191,7 @@ public class AuthDataInitializer implements CommandLineRunner {
     private void seedRolePermissions(Map<String, Integer> permIds) {
         // 普通用户：首页 + GIS + 设备只读 + DMA漏损统计只读 + 数据权限
         List<String> normalPerms = List.of(
-                "menu:dashboard", "menu:gis", "menu:device", "menu:dma-stat", "menu:pressure-config",
+                "menu:dashboard", "menu:gis", "menu:device", "menu:dma-stat", "menu:pressure-config", "menu:repair-order",
                 "data:order:own",
                 "api:device:view", "api:device:list", "api:device:page",
                 "api:device:zone-list", "api:device:statistics",
@@ -191,7 +199,8 @@ public class AuthDataInitializer implements CommandLineRunner {
                 "api:dma:flow-all-day", "api:dma:balance-single", "api:dma:balance-all",
                 "api:dma:balance-trend", "api:dma:config-view",
                 "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list",
-                "api:zmq:dashboard"
+                "api:zmq:dashboard",
+                "api:order:page", "api:order:view", "api:order:device-list", "api:order:statistics"
         );
         for (String code : normalPerms) {
             linkRole(UserRole.NORMAL_USER.getId(), permIds.get(code));
