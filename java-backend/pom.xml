@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.12</version>
+        <version>3.5.11</version>
         <relativePath/>
     </parent>
 
@@ -23,7 +23,7 @@
         <jjwt.version>0.12.6</jjwt.version>
         <jeromq.version>0.6.0</jeromq.version>
         <paho.version>1.2.5</paho.version>
-        <lombok.version>1.18.38</lombok.version>
+        <lombok.version>1.18.42</lombok.version>
     </properties>
 
     <dependencies>
