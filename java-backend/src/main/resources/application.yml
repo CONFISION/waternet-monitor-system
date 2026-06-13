@@ -8,6 +8,7 @@ server:
   port: 8081
 
 mybatis-plus:
+  type-handlers-package: com.waternet.backend.common.mybatis
   configuration:
     map-underscore-to-camel-case: true
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

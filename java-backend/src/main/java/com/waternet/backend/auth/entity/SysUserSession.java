@@ -1,7 +1,9 @@
 package com.waternet.backend.auth.entity;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.waternet.backend.common.mybatis.UuidTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -15,6 +17,7 @@ import java.util.UUID;
 public class SysUserSession {
 
     @TableId("session_id")
+    @TableField(typeHandler = UuidTypeHandler.class)
     private UUID sessionId;
 
     private Integer userId;
