@@ -39,6 +39,7 @@ const editingId = ref<string | null>(null)
 const form = reactive({
   deviceType: 1,
   zoneId: undefined as number | undefined,
+  deviceName: '',
   mqttClientid: '',
   deviceUse: 0,
 })
@@ -61,7 +62,7 @@ async function loadData() {
 function openCreate() {
   dialogTitle.value = '新增设备'
   editingId.value = null
-  Object.assign(form, { deviceType: 1, zoneId: zones.value[0]?.zoneId, mqttClientid: '', deviceUse: 0 })
+  Object.assign(form, { deviceType: 1, zoneId: zones.value[0]?.zoneId, deviceName: '', mqttClientid: '', deviceUse: 0 })
   dialogVisible.value = true
 }
 
@@ -71,6 +72,7 @@ function openEdit(row: DeviceResponse) {
   Object.assign(form, {
     deviceType: row.deviceType,
     zoneId: row.zoneId,
+    deviceName: row.deviceName ?? '',
     mqttClientid: row.mqttClientid,
     deviceUse: row.deviceUse,
   })
@@ -78,7 +80,7 @@ function openEdit(row: DeviceResponse) {
 }
 
 async function handleSubmit() {
-  if (!form.zoneId || !form.mqttClientid) {
+  if (!form.zoneId || !form.deviceName.trim() || !form.mqttClientid) {
     ElMessage.warning('请填写完整信息')
     return
   }
@@ -99,7 +101,7 @@ async function handleSubmit() {
 }
 
 async function handleDelete(row: DeviceResponse) {
-  await ElMessageBox.confirm(`确定删除设备 ${row.deviceId}？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`确定删除设备「${row.deviceName || row.deviceId}」？`, '提示', { type: 'warning' })
   await deleteDevice(row.deviceId)
   ElMessage.success('已删除')
   loadData()
@@ -167,7 +169,8 @@ onMounted(async () => {
 
       <el-table v-loading="loading" :data="tableData" border @selection-change="handleSelectionChange">
         <el-table-column type="selection" width="48" />
-        <el-table-column prop="deviceId" label="设备ID" min-width="280" show-overflow-tooltip />
+        <el-table-column prop="deviceName" label="设备名称" width="140" show-overflow-tooltip />
+        <el-table-column prop="deviceId" label="设备ID" width="120" show-overflow-tooltip />
         <el-table-column prop="deviceTypeName" label="类型" width="110" />
         <el-table-column prop="zoneName" label="DMA分区" width="120" />
         <el-table-column prop="mqttClientid" label="MQTT标识" min-width="160" show-overflow-tooltip />
@@ -211,6 +214,9 @@ onMounted(async () => {
           <el-select v-model="form.zoneId" style="width: 100%">
             <el-option v-for="z in zones" :key="z.zoneId" :label="z.zoneName" :value="z.zoneId" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="设备名称" required>
+          <el-input v-model="form.deviceName" maxlength="48" placeholder="如：东城-进水表" />
         </el-form-item>
         <el-form-item label="MQTT标识" required>
           <el-input v-model="form.mqttClientid" maxlength="64" />

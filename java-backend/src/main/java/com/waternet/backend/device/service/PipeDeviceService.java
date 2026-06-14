@@ -56,6 +56,7 @@ public class PipeDeviceService {
 
         PipeDevice device = new PipeDevice();
         device.setDeviceId(UUID.randomUUID().toString());
+        device.setDeviceName(request.getDeviceName().trim());
         device.setDeviceType(request.getDeviceType());
         device.setZoneId(request.getZoneId());
         device.setMqttClientid(request.getMqttClientid());
@@ -116,6 +117,9 @@ public class PipeDeviceService {
         }
         if (request.getDeviceStatus() != null) {
             device.setDeviceStatus(request.getDeviceStatus());
+        }
+        if (StringUtils.hasText(request.getDeviceName())) {
+            device.setDeviceName(request.getDeviceName().trim());
         }
         if (StringUtils.hasText(request.getMqttClientid())) {
             assertMqttClientidUnique(request.getMqttClientid(), deviceId);
@@ -274,6 +278,7 @@ public class PipeDeviceService {
         DmaZone zone = dmaZoneMapper.selectById(device.getZoneId());
         return DeviceResponse.builder()
                 .deviceId(device.getDeviceId())
+                .deviceName(device.getDeviceName())
                 .deviceType(device.getDeviceType())
                 .deviceTypeName(resolveDeviceTypeName(device.getDeviceType()))
                 .zoneId(device.getZoneId())

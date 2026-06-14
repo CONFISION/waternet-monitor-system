@@ -20,6 +20,10 @@ public class DeviceCreateRequest {
     @NotNull(message = "所属DMA分区不能为空")
     private Integer zoneId;
 
+    @NotBlank(message = "设备名称不能为空")
+    @Size(max = 48, message = "设备名称长度不能超过48")
+    private String deviceName;
+
     @NotBlank(message = "MQTT接入标识不能为空")
     @Size(max = 64, message = "MQTT接入标识长度不能超过64")
     private String mqttClientid;

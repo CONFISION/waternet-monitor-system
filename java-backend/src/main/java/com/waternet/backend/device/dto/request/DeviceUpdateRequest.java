@@ -16,6 +16,9 @@ public class DeviceUpdateRequest {
 
     private Integer zoneId;
 
+    @Size(max = 48, message = "设备名称长度不能超过48")
+    private String deviceName;
+
     private Boolean deviceStatus;
 
     @Size(max = 64, message = "MQTT接入标识长度不能超过64")

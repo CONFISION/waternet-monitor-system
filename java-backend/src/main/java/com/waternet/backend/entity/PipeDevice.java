@@ -21,6 +21,9 @@ public class PipeDevice {
     @TableId("device_id")
     private String deviceId;
 
+    /** 设备友好名称，供台账与看板展示 */
+    private String deviceName;
+
     private Short deviceType;
 
     private Integer zoneId;

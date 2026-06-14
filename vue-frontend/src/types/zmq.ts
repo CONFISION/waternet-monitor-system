@@ -7,10 +7,14 @@ export interface DashboardSnapshotResponse {
 
 export interface DeviceReading {
   deviceId: string
+  deviceName?: string | null
   zoneId: number
   deviceType: number
   avgFlow: number | null
   avgPress: number | null
+  noiseFreq?: number | null
+  noiseDb?: number | null
+  dataSource?: number | null
   isAbnormal: boolean
   abnormalType: string | null
   collectTime: string

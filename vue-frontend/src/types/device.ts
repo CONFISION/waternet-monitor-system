@@ -2,6 +2,7 @@
 
 export interface DeviceResponse {
   deviceId: string
+  deviceName: string
   deviceType: number
   deviceTypeName: string
   zoneId: number
@@ -31,6 +32,7 @@ export interface DevicePageQuery {
 export interface DeviceCreateRequest {
   deviceType: number
   zoneId: number
+  deviceName: string
   mqttClientid: string
   installTime?: string
   deviceUse?: number
@@ -39,6 +41,7 @@ export interface DeviceCreateRequest {
 export interface DeviceUpdateRequest {
   deviceType?: number
   zoneId?: number
+  deviceName?: string
   mqttClientid?: string
   installTime?: string
   deviceUse?: number

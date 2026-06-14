@@ -1,5 +1,7 @@
 package com.waternet.backend.zeromq.service;
 
+import com.waternet.backend.iot.dto.internal.NormalizedIotReading;
+import com.waternet.backend.iot.enums.IotAbnormalType;
 import com.waternet.backend.zeromq.dto.message.AiAlarmMessage;
 import com.waternet.backend.zeromq.dto.message.FlowAggMessage;
 import com.waternet.backend.zeromq.dto.response.DashboardSnapshotResponse;
@@ -20,8 +22,8 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 /**
  * 实时看板数据缓存与 WebSocket 推送服务。
  *
- * <p>将 C++ 聚合读数与 Python/C++ 预警事件缓存在内存，供前端看板轮询或 WebSocket 订阅。
- * <strong>不写入 device_flow_press 时序表</strong>，严格遵守跨语言读写边界。</p>
+ * <p>将 IoT 原始读数、C++ 聚合读数与 Python/C++ 预警事件缓存在内存，供前端看板轮询或 WebSocket 订阅。
+ * IoT 原始数据入库由 {@code iot} 模块负责；C++ {@code FLOW_AGG} 仍<strong>不写入时序表</strong>。</p>
  */
 @Slf4j
 @Service
@@ -32,6 +34,7 @@ public class RealtimeDashboardService {
 
     private final DashboardWebSocketHandler webSocketHandler;
     private final ZmqJsonCodec jsonCodec;
+    private final com.waternet.backend.iot.service.IotDeviceRegistryService deviceRegistry;
 
     /** 设备最新聚合读数缓存，key = deviceId */
     private final ConcurrentHashMap<String, DashboardSnapshotResponse.DeviceReading> readingCache =
@@ -42,11 +45,56 @@ public class RealtimeDashboardService {
             new ConcurrentLinkedDeque<>();
 
     /**
+     * 更新 IoT 原始读数缓存并推送看板（MQTT / Modbus 入库成功后调用）。
+     */
+    public void publishIotReading(NormalizedIotReading reading) {
+        DashboardSnapshotResponse.DeviceReading snapshot = DashboardSnapshotResponse.DeviceReading.builder()
+                .deviceId(reading.getDeviceId())
+                .deviceName(deviceRegistry.resolveDeviceName(reading.getDeviceId()))
+                .zoneId(reading.getZoneId())
+                .deviceType(reading.getDeviceType())
+                .avgFlow(reading.getFlowValue())
+                .avgPress(reading.getPressValue())
+                .noiseFreq(reading.getNoiseFreq())
+                .noiseDb(reading.getNoiseDb())
+                .dataSource(reading.getDataSource() != null ? reading.getDataSource().getValue() : null)
+                .isAbnormal(reading.isAbnormal())
+                .abnormalType(reading.getAbnormalType())
+                .collectTime(reading.getCollectTime())
+                .receivedAt(LocalDateTime.now())
+                .build();
+
+        readingCache.put(reading.getDeviceId(), snapshot);
+
+        if (reading.isAbnormal() && !IotAbnormalType.NONE.getCode().equals(reading.getAbnormalType())) {
+            alarmEvents.addFirst(DashboardSnapshotResponse.AlarmEvent.builder()
+                    .eventType("IOT_ABNORMAL")
+                    .msgId(reading.getDeviceId() + "-" + reading.getCollectTime())
+                    .deviceId(reading.getDeviceId())
+                    .zoneId(reading.getZoneId())
+                    .title("IoT 传感异常")
+                    .description("异常类型: " + reading.getAbnormalType()
+                            + "，flow=" + reading.getFlowValue()
+                            + "，press=" + reading.getPressValue()
+                            + "，noiseDb=" + reading.getNoiseDb())
+                    .eventTime(reading.getCollectTime())
+                    .receivedAt(LocalDateTime.now())
+                    .orderCreated(false)
+                    .build());
+            trimAlarmEvents();
+        }
+
+        broadcastSnapshot();
+        log.debug("IoT 读数已推送看板: deviceId={}", reading.getDeviceId());
+    }
+
+    /**
      * 更新 C++ 聚合读数缓存并推送看板。
      */
     public void publishFlowAgg(FlowAggMessage message) {
         DashboardSnapshotResponse.DeviceReading reading = DashboardSnapshotResponse.DeviceReading.builder()
                 .deviceId(message.getDeviceId())
+                .deviceName(deviceRegistry.resolveDeviceName(message.getDeviceId()))
                 .zoneId(message.getZoneId())
                 .deviceType(message.getDeviceType())
                 .avgFlow(message.getAvgFlow())

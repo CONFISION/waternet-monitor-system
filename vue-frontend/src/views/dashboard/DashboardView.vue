@@ -55,7 +55,7 @@ onMounted(async () => {
             v-if="snapshot?.deviceReadings?.length"
             :readings="snapshot.deviceReadings"
           />
-          <el-empty v-else description="暂无实时数据，等待 C++/物联网推送" />
+          <el-empty v-else description="暂无时序数据，请启动 IoT 模拟器并等待采集" />
         </div>
       </el-col>
       <el-col :span="10">

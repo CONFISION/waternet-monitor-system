@@ -18,6 +18,9 @@ public class DeviceResponse {
 
     private String deviceId;
 
+    /** 设备友好名称 */
+    private String deviceName;
+
     private Short deviceType;
 
     private String deviceTypeName;

@@ -13,7 +13,7 @@
 | 前置 | 需求定稿、数据库建表、实体类生成 | ✅ 已完成 |
 | 第一阶段 | Java 后端（鉴权、设备 CRUD、DMA 统计、压力配置、ZeroMQ 客户端） | ✅ 已完成 |
 | 第二阶段 | Vue 前端（登录/RBAC、GIS、看板、工单、台账） | ✅ 已完成 |
-| 第三阶段 | IoT 数据接入（MQTT、Modbus、WebSocket 推送、异构入库） | ⏳ 待开发 |
+| 第三阶段 | IoT 数据接入（MQTT、Modbus TCP、WebSocket 推送、异构入库） | ✅ 已完成 |
 | 第四阶段 | C++ 实时计算、Python AI 模块、应急调度 | ⏳ 待开发 |
 | 第五阶段 | 全局调优、双环境配置、数据库优化 | ⏳ 待开发 |
 
@@ -39,11 +39,14 @@
 SourcesCode/
 ├── java-backend/          # Spring Boot 后端（核心服务）
 ├── vue-frontend/          # Vue 3 前端
+├── IOT-Simulate/          # Python IoT 设备模拟器（MQTT + Modbus TCP）
 ├── ai-python/             # Python AI 模块（骨架，第四阶段开发）
 ├── Doc/                   # 各阶段完成文档
-├── create_base.sql        # 基础表结构（含 PostGIS / TimescaleDB 扩展）
-├── auth_schema.sql        # 用户权限相关表
-├── dma_schema.sql         # DMA 漏损统计相关表
+├── rebuild_database.sql   # 一键重建（检测清理 + 全量建表，推荐）
+├── create_base.sql        # 历史增量脚本（基础表）
+├── auth_schema.sql        # 历史增量脚本（鉴权扩展）
+├── dma_schema.sql         # 历史增量脚本（DMA 统计）
+├── device_name_schema.sql # 历史增量脚本（设备名称字段）
 ├── PostgreSQL.env         # 数据库连接参数（与后端 dev 配置对齐）
 ├── TODO.md                # 分阶段开发流程
 └── README.md
@@ -56,6 +59,7 @@ SourcesCode/
 - **JDK 25**（LTS）
 - **Maven 3.9+**
 - **Node.js 20+**、npm
+- **Python3.12+**、uv
 - **PostgreSQL 18+**，并安装 **PostGIS**、**TimescaleDB** 扩展
 
 > Spring Boot 需 **3.5+** 才支持 JDK 25。若使用 3.2.x 会出现 `Unsupported class file major version 69` 启动失败。
@@ -65,15 +69,18 @@ SourcesCode/
 ## 数据库初始化
 
 1. 创建 UTF-8 编码数据库（示例库名 `postgres`）。
-2. 按顺序执行根目录 SQL 脚本：
+2. 执行根目录一键重建脚本（**会先检测并清理已有业务表，再按最新结构重建**）：
 
 ```bash
-psql -U postgres -d postgres -f create_base.sql
-psql -U postgres -d postgres -f auth_schema.sql
-psql -U postgres -d postgres -f dma_schema.sql
+psql -U postgres -d postgres -f rebuild_database.sql
 ```
 
+该脚本已合并 `create_base.sql`、`auth_schema.sql`、`dma_schema.sql`、`device_name_schema.sql` 的全部表结构（含 `pipe_device.device_use`、`device_name` 等字段）。
+
+> 若仅需增量升级旧库，仍可按顺序单独执行上述 4 个历史脚本；全新环境推荐只用 `rebuild_database.sql`。
+
 3. 数据库账号密码与 `PostgreSQL.env`、`java-backend/src/main/resources/application-dev.yml` 保持一致。
+4. 重建后启动 Java 后端，`AuthDataInitializer` 与 `IotDemoDataInitializer` 会自动写入 RBAC 与 18 台演示设备。
 
 ---
 
@@ -120,7 +127,8 @@ npm run dev
 | Spring Boot API | 8081 | REST `/api/**` |
 | WebSocket 看板 | 8081 | `ws://localhost:8081/ws/dashboard` |
 | ZeroMQ 订阅 | 5555 | C++/Python 推送（`tcp://127.0.0.1:5555`） |
-| MQTT Broker | 1883 | 第三阶段 IoT 接入（EMQ X，待对接） |
+| MQTT Broker（内置 Python） | 1883 | IoT 模拟器内置 Broker |
+| Modbus TCP 模拟 | 5020 | IoT 模拟器 Modbus 从站 |
 | PostgreSQL | 5432 | 业务数据库 |
 
 ---
@@ -134,6 +142,7 @@ npm run dev
 | `dma` | DMA 分区夜间最小流量、产销差统计 |
 | `pressure` | 管网压力调度参数配置（YAML 持久化） |
 | `zeromq` | ZeroMQ 订阅、实时看板、AI 预警转工单 |
+| `iot` | MQTT 订阅、Modbus TCP 轮询、异构入库、看板推送 |
 | `order` | 抢修工单查询 |
 
 ---
@@ -171,7 +180,7 @@ mvn clean package
 ## 相关文档
 
 - [TODO.md](./TODO.md) — 分阶段开发流程
-- [Doc/](./Doc/) — 各阶段完成说明
+- [Doc/README.md](./Doc/README.md) — 各阶段完成说明（每阶段一篇）
 - [vue-frontend/README.md](./vue-frontend/README.md) — 前端子项目说明
 
 ---

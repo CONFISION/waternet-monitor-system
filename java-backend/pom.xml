@@ -23,6 +23,7 @@
         <jjwt.version>0.12.6</jjwt.version>
         <jeromq.version>0.6.0</jeromq.version>
         <paho.version>1.2.5</paho.version>
+        <j2mod.version>3.2.1</j2mod.version>
         <lombok.version>1.18.42</lombok.version>
     </properties>
 
@@ -83,11 +84,17 @@
             <artifactId>jeromq</artifactId>
             <version>${jeromq.version}</version>
         </dependency>
-        <!-- MQTT 客户端：第三阶段 IoT 数据接入模块使用，当前仅占位依赖 -->
+        <!-- MQTT 客户端：第三阶段 IoT 无线设备订阅 -->
         <dependency>
             <groupId>org.eclipse.paho</groupId>
             <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
             <version>${paho.version}</version>
+        </dependency>
+        <!-- Modbus TCP 客户端：第三阶段 IoT 有线设备轮询 -->
+        <dependency>
+            <groupId>com.ghgande</groupId>
+            <artifactId>j2mod</artifactId>
+            <version>${j2mod.version}</version>
         </dependency>
 
         <dependency>

@@ -30,6 +30,47 @@ waternet:
   mqtt:
     broker-url: tcp://127.0.0.1:1883
     client-id: waternet-java-backend
+  iot:
+    enabled: true
+    mqtt:
+      enabled: true
+      broker-url: tcp://127.0.0.1:1883
+      client-id: waternet-java-iot
+      subscribe-topic: waternet/device/+/telemetry
+      connect-timeout-sec: 10
+      reconnect-interval-ms: 5000
+      thread-restart-delay-ms: 3000
+    modbus:
+      enabled: true
+      host: 127.0.0.1
+      port: 5020
+      poll-interval-ms: 5000
+      connect-timeout-ms: 3000
+      devices:
+        - device-id: DC01-IN
+          unit-id: 1
+        - device-id: DC01-TA
+          unit-id: 2
+        - device-id: DC01-TB
+          unit-id: 3
+        - device-id: XC02-IN
+          unit-id: 4
+        - device-id: XC02-TA
+          unit-id: 5
+        - device-id: XC02-TB
+          unit-id: 6
+        - device-id: NC03-IN
+          unit-id: 7
+        - device-id: NC03-TA
+          unit-id: 8
+        - device-id: NC03-TB
+          unit-id: 9
+    demo-seed:
+      enabled: true
+    threshold:
+      press-low: 0.20
+      press-high: 1.40
+      flow-spike: 450.0
   pressure:
     default-config-classpath: classpath:default-config.yml
     user-config-file: ./config/config.yml

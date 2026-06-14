@@ -10,6 +10,8 @@ import org.apache.ibatis.annotations.Select;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.List;
 
 /**
  * 压力流量时序数据 Mapper。
@@ -89,4 +91,20 @@ public interface DeviceFlowPressMapper extends BaseMapper<DeviceFlowPress> {
             @Param("deviceUse") short deviceUse,
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime")   LocalDateTime endTime);
+
+    /**
+     * 查询单设备近期流量/压力时序点（看板折线图专用）。
+     */
+    @Select("""
+            SELECT device_id, collect_time, flow_value, press_value, data_source
+            FROM device_flow_press
+            WHERE device_id = #{deviceId}
+              AND collect_time >= #{since}
+            ORDER BY collect_time ASC
+            LIMIT #{limit}
+            """)
+    List<DeviceFlowPress> selectRecentTimeseries(
+            @Param("deviceId") String deviceId,
+            @Param("since") LocalDateTime since,
+            @Param("limit") int limit);
 }
