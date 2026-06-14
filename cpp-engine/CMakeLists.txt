@@ -184,6 +184,42 @@ add_custom_command(TARGET waternet_engine POST_BUILD
         $<TARGET_FILE_DIR:waternet_engine>/epanet
     COMMENT "拷贝 engine.env 到构建目录")
 
+# EPANET DLL 自动拷贝到 exe 同目录（运行时依赖）
+if(WATERNET_USE_EPANET)
+    add_custom_command(TARGET waternet_engine POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_SOURCE_DIR}/epanet/lib/epanet2.dll
+            $<TARGET_FILE_DIR:waternet_engine>/epanet2.dll
+        COMMENT "拷贝 epanet2.dll 到运行目录"
+        VERBATIM)
+endif()
+
+# ============================================================
+# MinGW 运行时 DLL 拷贝（解决 nanosleep64 / pthread_cond_timedwait64 符号缺失）
+#
+# vcpkg 的 applocal.ps1 可能拷贝旧版 libwinpthread-1.dll（来自内置 MSYS2），
+# 与 scoop MinGW 16.1.0 编译的库 ABI 不兼容。
+# 这里强制从 scoop MinGW 当前版本覆盖，保证运行时版本一致。
+# ============================================================
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+    # 从编译器路径推导 MinGW bin 目录
+    get_filename_component(MINGW_BIN_DIR ${CMAKE_CXX_COMPILER} DIRECTORY)
+
+    foreach(_dll
+        libwinpthread-1.dll
+        libgcc_s_seh-1.dll
+        libstdc++-6.dll)
+        if(EXISTS "${MINGW_BIN_DIR}/${_dll}")
+            add_custom_command(TARGET waternet_engine POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${MINGW_BIN_DIR}/${_dll}"
+                    "$<TARGET_FILE_DIR:waternet_engine>/${_dll}"
+                COMMENT "拷贝 MinGW 运行时: ${_dll}"
+                VERBATIM)
+        endif()
+    endforeach()
+endif()
+
 # ============================================================
 # 安装规则
 # ============================================================

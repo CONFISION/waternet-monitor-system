@@ -124,7 +124,7 @@ int main() {
     const auto cfg = load_config("config/engine.env");
 
     const std::string pg_conn_str  = cfg_get(cfg, "PG_CONN",
-        "host=localhost port=5432 dbname=postgres user=postgres password=Admin12345");
+        "host=localhost port=5432 dbname=postgres user=postgres password=ku1neh1sa");
     const std::string zmq_bind     = cfg_get(cfg, "ZMQ_BIND",
         "tcp://127.0.0.1:5555");
     const int agg_interval_sec     = std::stoi(cfg_get(cfg, "AGG_INTERVAL_SEC", "300"));

@@ -359,10 +359,11 @@ void write_demo_inp(const std::filesystem::path& path) {
             "[EpanetRunner] 无法创建 .inp 文件: {}", path.string()));
     }
 
-    // EPANET 2.2 .inp 格式（SI 单位，CMH 流量单位）
+    // EPANET 2.2 .inp format (SI units, CMH flow units)
+    // Title section must be ASCII-only; EPANET C library cannot parse UTF-8/CJK chars
     f << R"([TITLE]
-WaterNet 演示管网 — 三环拓扑（单机场景）
-自动生成文件，对应 cpp-engine/epanet/demo.inp
+WaterNet Demo Network - Three-Loop Topology
+Auto-generated: cpp-engine/epanet/demo.inp
 
 [JUNCTIONS]
 ;ID              Elev    Demand

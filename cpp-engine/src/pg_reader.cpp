@@ -107,9 +107,9 @@ std::vector<DeviceMeta> fetch_device_meta(const std::string& conn_str) {
             SELECT device_id,
                    COALESCE(zone_id, 1)        AS zone_id,
                    COALESCE(device_type, 1)    AS device_type,
-                   COALESCE(device_name, '')   AS device_name
+                   device_id                   AS device_name
               FROM pipe_device
-             WHERE deleted = false
+             WHERE is_delete = false
              ORDER BY device_id
             )");
 
@@ -145,15 +145,15 @@ std::optional<hydraulic::Network> fetch_network(const std::string& conn_str) {
         // 查询管段（含两端节点的设备信息）
         const auto pipe_rows = txn.exec(
             R"(
-            SELECT pt.topo_id,
+            SELECT pt.pipe_id::text,
                    pt.node_start,
                    pt.node_end,
-                   COALESCE(pt.pipe_length, 300.0)    AS length_m,
-                   COALESCE(pd.diameter, 0.15)        AS diameter_m,
-                   0.00026                            AS roughness
+                   300.0                                        AS length_m,
+                   COALESCE(pt.pipe_diameter / 1000.0, 0.15)   AS diameter_m,
+                   0.00026                                      AS roughness
               FROM pipe_topology pt
          LEFT JOIN pipe_device   pd ON pd.device_id = pt.node_start
-             ORDER BY pt.topo_id
+             ORDER BY pt.pipe_id
             )");
 
         if (pipe_rows.empty()) {
@@ -170,7 +170,7 @@ std::optional<hydraulic::Network> fetch_network(const std::string& conn_str) {
                    30.0                       AS head_m,
                    false                      AS is_reservoir
               FROM pipe_device pd
-             WHERE pd.deleted = false
+             WHERE pd.is_delete = false
              ORDER BY pd.device_id
             )");
 
