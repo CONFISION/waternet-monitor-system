@@ -1,7 +1,7 @@
 import { http, request } from '@/utils/request'
 import type { IotStatusResponse, IotTimeseriesResponse } from '@/types/iot'
 
-export function fetchIotTimeseries(deviceId: string, minutes = 30) {
+export function fetchIotTimeseries(deviceId: string, minutes = 10) {
   return request<IotTimeseriesResponse>(
     http.get('/api/iot/timeseries', { params: { deviceId, minutes } }),
   )

@@ -3,14 +3,19 @@ package com.waternet.backend.order.controller;
 import com.waternet.backend.auth.annotation.RequirePermission;
 import com.waternet.backend.common.ApiResponse;
 import com.waternet.backend.common.PageResult;
+import com.waternet.backend.order.dto.request.RepairOrderAssignRequest;
 import com.waternet.backend.order.dto.request.RepairOrderPageQuery;
+import com.waternet.backend.order.dto.request.RepairOrderStatusUpdateRequest;
 import com.waternet.backend.order.dto.response.RepairOrderResponse;
 import com.waternet.backend.order.dto.response.RepairOrderStatisticsResponse;
+import com.waternet.backend.order.service.RepairOrderManageService;
 import com.waternet.backend.order.service.RepairOrderQueryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,6 +31,8 @@ import java.util.UUID;
  * GET /api/order/statistics        各状态数量统计
  * GET /api/order/device/{deviceId} 按设备查工单（验证重复预警抑制）
  * GET /api/order/{orderId}         工单详情
+ * PUT /api/order/{orderId}/assign  指派处理人
+ * PUT /api/order/{orderId}/status  更新工单状态
  * </pre>
  */
 @RestController
@@ -34,6 +41,7 @@ import java.util.UUID;
 public class RepairOrderController {
 
     private final RepairOrderQueryService repairOrderQueryService;
+    private final RepairOrderManageService repairOrderManageService;
 
     /** 分页查询工单，支持 deviceId / orderStatus / leakLevel 组合筛选 */
     @GetMapping("/page")
@@ -64,5 +72,21 @@ public class RepairOrderController {
     @RequirePermission("api:order:view")
     public ApiResponse<RepairOrderResponse> get(@PathVariable UUID orderId) {
         return ApiResponse.ok(repairOrderQueryService.getById(orderId));
+    }
+
+    /** 指派抢修处理人（待处理工单将自动转为处理中） */
+    @PutMapping("/{orderId}/assign")
+    @RequirePermission("api:order:assign")
+    public ApiResponse<RepairOrderResponse> assign(@PathVariable UUID orderId,
+                                                   @Valid @RequestBody RepairOrderAssignRequest request) {
+        return ApiResponse.ok(repairOrderManageService.assign(orderId, request));
+    }
+
+    /** 更新工单状态（待处理→处理中→已完成） */
+    @PutMapping("/{orderId}/status")
+    @RequirePermission("api:order:update-status")
+    public ApiResponse<RepairOrderResponse> updateStatus(@PathVariable UUID orderId,
+                                                         @Valid @RequestBody RepairOrderStatusUpdateRequest request) {
+        return ApiResponse.ok(repairOrderManageService.updateStatus(orderId, request));
     }
 }

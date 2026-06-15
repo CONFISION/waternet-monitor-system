@@ -44,6 +44,9 @@ public class RepairOrderResponse {
     /** 指派处理人 ID，未指派时为 null */
     private Integer assignUserId;
 
+    /** 指派处理人用户名 */
+    private String assignUserName;
+
     private LocalDateTime createTime;
 
     private LocalDateTime finishTime;

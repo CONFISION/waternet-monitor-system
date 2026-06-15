@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import * as echarts from 'echarts'
 import type { DeviceReading } from '@/types/zmq'
+import { DATA_SOURCE } from '@/types/zmq'
 import type { IotTimeseriesPoint } from '@/types/iot'
 import { fetchIotTimeseries, fetchIotChartDevices } from '@/api/iot'
 
@@ -27,7 +28,7 @@ const deviceOptions = computed(() => {
     }))
   }
   return props.readings
-    .filter((r) => r.avgFlow != null || r.avgPress != null)
+    .filter((r) => isIotLiveReading(r) && (r.avgFlow != null || r.avgPress != null))
     .map((r) => ({
       value: r.deviceId,
       label: r.deviceName ?? r.deviceId,
@@ -38,8 +39,12 @@ const selectedLabel = computed(
   () => deviceOptions.value.find((o) => o.value === selectedDeviceId.value)?.label ?? '',
 )
 
+function isIotLiveReading(live: DeviceReading) {
+  return live.dataSource === DATA_SOURCE.MQTT || live.dataSource === DATA_SOURCE.MODBUS
+}
+
 function mergeLivePoint(live: DeviceReading | undefined) {
-  if (!live || !selectedDeviceId.value) return
+  if (!live || !selectedDeviceId.value || !isIotLiveReading(live)) return
   const time = live.collectTime ?? live.receivedAt
   if (!time) return
 
@@ -78,7 +83,7 @@ async function loadTimeseries() {
   if (!selectedDeviceId.value) return
   loading.value = true
   try {
-    const res = await fetchIotTimeseries(selectedDeviceId.value, 30)
+    const res = await fetchIotTimeseries(selectedDeviceId.value, 10)
     points.value = res.points ?? []
     mergeLivePoint(props.readings.find((r) => r.deviceId === selectedDeviceId.value))
     renderChart()
@@ -197,7 +202,7 @@ onUnmounted(() => {
           :value="opt.value"
         />
       </el-select>
-      <span class="hint">近 30 分钟时序 · 每 10 秒自动刷新 · WebSocket 实时追加点</span>
+      <span class="hint">近 10 分钟时序 · 每 10 秒自动刷新 · WebSocket 实时追加点</span>
     </div>
     <div v-loading="loading" ref="chartRef" class="flow-chart" />
     <el-empty v-if="!loading && points.length === 0 && selectedDeviceId" description="暂无时序数据，请启动 IoT 模拟器" />

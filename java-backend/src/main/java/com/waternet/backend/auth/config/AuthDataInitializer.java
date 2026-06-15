@@ -171,6 +171,16 @@ public class AuthDataInitializer implements CommandLineRunner {
         ids.put("api:order:view",       insertPerm("api:order:view",       "工单详情",     PermissionType.API, null, null, "/api/order/*",          111));
         ids.put("api:order:device-list",insertPerm("api:order:device-list","设备工单查询", PermissionType.API, null, null, "/api/order/device/*",   112));
         ids.put("api:order:statistics", insertPerm("api:order:statistics", "工单数量统计", PermissionType.API, null, null, "/api/order/statistics", 113));
+        ids.put("api:order:assign",     insertPerm("api:order:assign",     "工单指派",     PermissionType.API, null, null, "/api/order/*/assign",   114));
+        ids.put("api:order:update-status", insertPerm("api:order:update-status", "工单状态更新", PermissionType.API, null, null, "/api/order/*/status", 115));
+
+        // ── IoT 数据接入模块 ─────────────────────────────────────
+        ids.put("api:iot:status",     insertPerm("api:iot:status",     "IoT接入状态",   PermissionType.API, null, null, "/api/iot/status",          120));
+        ids.put("api:iot:reload",     insertPerm("api:iot:reload",     "IoT设备表刷新", PermissionType.API, null, null, "/api/iot/reload-devices", 121));
+        ids.put("api:iot:timeseries", insertPerm("api:iot:timeseries", "IoT时序曲线",   PermissionType.API, null, null, "/api/iot/timeseries",      122));
+
+        // ── 应急调度（爆管关阀 / 停水推演） ─────────────────────
+        ids.put("api:emergency:simulate", insertPerm("api:emergency:simulate", "爆管停水推演", PermissionType.API, null, null, "/api/emergency/simulate", 130));
 
         return ids;
     }
@@ -202,7 +212,9 @@ public class AuthDataInitializer implements CommandLineRunner {
                 "api:dma:balance-trend", "api:dma:config-view",
                 "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list",
                 "api:zmq:dashboard",
-                "api:order:page", "api:order:view", "api:order:device-list", "api:order:statistics"
+                "api:iot:status", "api:iot:timeseries",
+                "api:order:page", "api:order:view", "api:order:device-list", "api:order:statistics",
+                "api:emergency:simulate"
         );
         for (String code : normalPerms) {
             linkRole(UserRole.NORMAL_USER.getId(), permIds.get(code));

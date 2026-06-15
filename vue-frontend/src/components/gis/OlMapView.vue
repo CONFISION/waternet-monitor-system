@@ -10,21 +10,22 @@ import VectorSource from 'ol/source/Vector'
 import Feature from 'ol/Feature'
 import Point from 'ol/geom/Point'
 import LineString from 'ol/geom/LineString'
+import Polygon from 'ol/geom/Polygon'
 import { fromLonLat } from 'ol/proj'
 import { Style, Stroke, Circle, Fill, Text } from 'ol/style'
 import type BaseLayer from 'ol/layer/Base'
 import type { DeviceResponse } from '@/types/device'
 import type { BalanceSingleResult } from '@/types/dma'
+import type { BurstSimulateResponse } from '@/types/emergency'
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM, resolveDeviceCoordinate, resolveZoneCenter } from '@/utils/geo'
 import 'ol/ol.css'
 
 const props = defineProps<{
-  /** 设备列表，用于底图点位标注 */
   devices: DeviceResponse[]
-  /** 产销差数据，用于漏损热力图（mode=heatmap 时生效） */
   balanceRecords?: BalanceSingleResult[]
-  /** map=底图标注  heatmap=漏损热力图 */
   mode: 'map' | 'heatmap'
+  /** 应急推演结果：渲染停水范围、爆管管段与损坏设备 */
+  emergencyResult?: BurstSimulateResponse | null
 }>()
 
 const mapRef = ref<HTMLDivElement | null>(null)
@@ -32,8 +33,17 @@ let map: Map | null = null
 let deviceLayer: VectorLayer<VectorSource> | null = null
 let pipeLayer: VectorLayer<VectorSource> | null = null
 let heatmapLayer: Heatmap | null = null
+let emergencyPipeLayer: VectorLayer<VectorSource> | null = null
+let outageZoneLayer: VectorLayer<VectorSource> | null = null
 
-/** 根据设备类型返回标注颜色 */
+/** 解析拓扑节点坐标（水源用分区中心，设备节点用设备坐标） */
+function resolveNodeCoordinate(zoneId: number, nodeId: string): [number, number] {
+  if (nodeId.toUpperCase().startsWith('SRC-')) {
+    return resolveZoneCenter(zoneId)
+  }
+  return resolveDeviceCoordinate(zoneId, nodeId)
+}
+
 function deviceColor(type: number): string {
   const colors: Record<number, string> = {
     1: '#1677ff',
@@ -44,10 +54,23 @@ function deviceColor(type: number): string {
   return colors[type] ?? '#8c8c8c'
 }
 
-/** 创建设备矢量图层 */
+function affectedStatus(deviceId: string): string | undefined {
+  return props.emergencyResult?.affectedDevices.find((d) => d.deviceId === deviceId)?.status
+}
+
 function buildDeviceLayer(devices: DeviceResponse[]): VectorLayer<VectorSource> {
   const features = devices.map((d) => {
     const coord = resolveDeviceCoordinate(d.zoneId, d.deviceId)
+    const aff = affectedStatus(d.deviceId)
+    let fillColor = d.deviceStatus ? deviceColor(d.deviceType) : '#bfbfbf'
+    let radius = 7
+    if (aff === 'DAMAGED') {
+      fillColor = '#ff4d4f'
+      radius = 10
+    } else if (aff === 'OUTAGE') {
+      fillColor = '#fa8c16'
+      radius = 9
+    }
     const feature = new Feature({
       geometry: new Point(fromLonLat(coord)),
       device: d,
@@ -55,13 +78,16 @@ function buildDeviceLayer(devices: DeviceResponse[]): VectorLayer<VectorSource> 
     feature.setStyle(
       new Style({
         image: new Circle({
-          radius: 7,
-          fill: new Fill({ color: d.deviceStatus ? deviceColor(d.deviceType) : '#bfbfbf' }),
-          stroke: new Stroke({ color: '#fff', width: 2 }),
+          radius,
+          fill: new Fill({ color: fillColor }),
+          stroke: new Stroke({
+            color: aff ? '#a8071a' : '#fff',
+            width: aff ? 3 : 2,
+          }),
         }),
         text: new Text({
-          text: d.deviceTypeName?.charAt(0) ?? '设',
-          font: '10px sans-serif',
+          text: aff === 'DAMAGED' ? '损' : d.deviceTypeName?.charAt(0) ?? '设',
+          font: aff ? 'bold 11px sans-serif' : '10px sans-serif',
           fill: new Fill({ color: '#fff' }),
         }),
       }),
@@ -71,11 +97,10 @@ function buildDeviceLayer(devices: DeviceResponse[]): VectorLayer<VectorSource> 
 
   return new VectorLayer({
     source: new VectorSource({ features }),
-    zIndex: 3,
+    zIndex: 5,
   })
 }
 
-/** 演示用管网线段：按分区中心生成放射状管线 */
 function buildPipeLayer(devices: DeviceResponse[]): VectorLayer<VectorSource> {
   const zoneIds = [...new Set(devices.map((d) => d.zoneId))]
   const features: Feature[] = []
@@ -102,41 +127,177 @@ function buildPipeLayer(devices: DeviceResponse[]): VectorLayer<VectorSource> {
   })
 }
 
-/** 漏损热力图层：权重 = 产销差率（无数据时给最小权重） */
+/** OpenLayers 漏损热力渐变：低漏损→高漏损 */
+const LEAK_HEAT_GRADIENT = [
+  'rgba(0, 0, 255, 0)',
+  'rgba(0, 191, 255, 0.6)',
+  'rgba(0, 255, 128, 0.75)',
+  'rgba(255, 255, 0, 0.9)',
+  'rgba(255, 69, 0, 1)',
+  'rgba(255, 0, 0, 1)',
+]
+
+/** 按当前分区产销差率动态归一化热力权重，突出高漏损分区差异 */
+function resolveHeatWeights(records: BalanceSingleResult[]): globalThis.Map<number, number> {
+  const rates = records
+    .map((r) => r.balanceRate)
+    .filter((v): v is number => v != null && !Number.isNaN(v))
+
+  const min = rates.length ? Math.min(...rates) : 0
+  const max = rates.length ? Math.max(...rates) : 1
+  const span = max - min
+
+  const weights = new globalThis.Map<number, number>()
+  records.forEach((r) => {
+    let weight = 0.12
+    if (r.balanceRate != null) {
+      weight = span > 0.5 ? (r.balanceRate - min) / span : r.isOverLimit ? 1 : 0.45
+      if (r.isOverLimit) {
+        weight = Math.min(1, weight + 0.2)
+      }
+    } else if (r.isOverLimit) {
+      weight = 0.9
+    }
+    weights.set(r.zoneId, Math.max(0.08, Math.min(1, weight)))
+  })
+  return weights
+}
+
 function buildHeatmapLayer(records: BalanceSingleResult[]): Heatmap {
+  const weights = resolveHeatWeights(records)
   const features = records.map((r) => {
     const coord = resolveZoneCenter(r.zoneId)
-    const weight = r.balanceRate != null ? Math.min(r.balanceRate / 30, 1) : 0.1
     const feature = new Feature({
       geometry: new Point(fromLonLat(coord)),
-      weight,
     })
+    feature.set('weight', weights.get(r.zoneId) ?? 0.12)
+    feature.set('zoneName', r.zoneName)
+    feature.set('balanceRate', r.balanceRate)
     return feature
   })
 
   return new Heatmap({
     source: new VectorSource({ features }),
-    blur: 28,
-    radius: 22,
+    blur: 32,
+    radius: 28,
+    weight: (feature) => feature.get('weight') ?? 0.1,
+    gradient: LEAK_HEAT_GRADIENT,
+    zIndex: 3,
+  })
+}
+
+/** 应急推演：爆管 / 停水 / 关阀管段着色 */
+function buildEmergencyPipeLayer(result: BurstSimulateResponse): VectorLayer<VectorSource> {
+  const features = result.affectedSegments.map((seg) => {
+    const from = resolveNodeCoordinate(seg.zoneId, seg.fromNode)
+    const to = resolveNodeCoordinate(seg.zoneId, seg.toNode)
+    let color = '#fa8c16'
+    let width = 4
+    let dash: number[] | undefined = [8, 4]
+    if (seg.status === 'BURST') {
+      color = '#ff4d4f'
+      width = 6
+      dash = undefined
+    } else if (seg.status === 'ISOLATED') {
+      color = '#8c8c8c'
+      width = 3
+    }
+    return new Feature({
+      geometry: new LineString([fromLonLat(from), fromLonLat(to)]),
+      segment: seg,
+      style: new Style({
+        stroke: new Stroke({ color, width, lineDash: dash }),
+      }),
+    })
+  })
+
+  return new VectorLayer({
+    source: new VectorSource({ features }),
+    style: (feature) => feature.get('style') as Style,
+    zIndex: 4,
+  })
+}
+
+/** 停水范围多边形（由停水节点坐标外扩生成） */
+function buildOutageZoneLayer(result: BurstSimulateResponse): VectorLayer<VectorSource> {
+  const features: Feature[] = []
+  const pad = 0.0012
+
+  result.outageScopes.forEach((scope) => {
+    const coords = scope.outageNodeIds
+      .map((nodeId) => resolveNodeCoordinate(scope.zoneId, nodeId))
+      .filter((c) => c[0] != null)
+    if (coords.length < 2) {
+      return
+    }
+    const lngs = coords.map((c) => c[0])
+    const lats = coords.map((c) => c[1])
+    const minLng = Math.min(...lngs) - pad
+    const maxLng = Math.max(...lngs) + pad
+    const minLat = Math.min(...lats) - pad
+    const maxLat = Math.max(...lats) + pad
+    const ring = [
+      [minLng, minLat],
+      [maxLng, minLat],
+      [maxLng, maxLat],
+      [minLng, maxLat],
+      [minLng, minLat],
+    ].map((c) => fromLonLat(c as [number, number]))
+
+    features.push(
+      new Feature({
+        geometry: new Polygon([ring]),
+        zone: scope,
+      }),
+    )
+  })
+
+  return new VectorLayer({
+    source: new VectorSource({ features }),
+    style: new Style({
+      fill: new Fill({ color: 'rgba(255, 77, 79, 0.18)' }),
+      stroke: new Stroke({ color: '#ff4d4f', width: 2, lineDash: [4, 4] }),
+    }),
     zIndex: 2,
   })
+}
+
+function removeEmergencyLayers() {
+  if (!map) return
+  if (emergencyPipeLayer) {
+    map.removeLayer(emergencyPipeLayer)
+    emergencyPipeLayer = null
+  }
+  if (outageZoneLayer) {
+    map.removeLayer(outageZoneLayer)
+    outageZoneLayer = null
+  }
+}
+
+function applyEmergencyLayers() {
+  if (!map) return
+  removeEmergencyLayers()
+  if (!props.emergencyResult) return
+  outageZoneLayer = buildOutageZoneLayer(props.emergencyResult)
+  emergencyPipeLayer = buildEmergencyPipeLayer(props.emergencyResult)
+  map.addLayer(outageZoneLayer)
+  map.addLayer(emergencyPipeLayer)
 }
 
 function initMap() {
   if (!mapRef.value || map) return
 
-  deviceLayer = buildDeviceLayer(props.devices)
-  pipeLayer = buildPipeLayer(props.devices)
+  const layers: BaseLayer[] = [new TileLayer({ source: new OSM() })]
 
-  const layers: BaseLayer[] = [
-    new TileLayer({ source: new OSM() }),
-    pipeLayer,
-    deviceLayer,
-  ]
+  if (props.mode !== 'heatmap') {
+    deviceLayer = buildDeviceLayer(props.devices)
+    pipeLayer = buildPipeLayer(props.devices)
+    layers.push(pipeLayer, deviceLayer)
+  }
 
   if (props.mode === 'heatmap' && props.balanceRecords?.length) {
     heatmapLayer = buildHeatmapLayer(props.balanceRecords)
-    layers.splice(2, 0, heatmapLayer)
+    layers.push(heatmapLayer)
   }
 
   map = new Map({
@@ -147,6 +308,7 @@ function initMap() {
       zoom: DEFAULT_MAP_ZOOM,
     }),
   })
+  applyEmergencyLayers()
 }
 
 function refreshLayers() {
@@ -155,16 +317,23 @@ function refreshLayers() {
   if (deviceLayer) map.removeLayer(deviceLayer)
   if (pipeLayer) map.removeLayer(pipeLayer)
   if (heatmapLayer) map.removeLayer(heatmapLayer)
+  deviceLayer = null
+  pipeLayer = null
+  heatmapLayer = null
 
-  deviceLayer = buildDeviceLayer(props.devices)
-  pipeLayer = buildPipeLayer(props.devices)
-  map.addLayer(pipeLayer)
-  map.addLayer(deviceLayer)
+  if (props.mode !== 'heatmap') {
+    deviceLayer = buildDeviceLayer(props.devices)
+    pipeLayer = buildPipeLayer(props.devices)
+    map.addLayer(pipeLayer)
+    map.addLayer(deviceLayer)
+  }
 
   if (props.mode === 'heatmap' && props.balanceRecords?.length) {
     heatmapLayer = buildHeatmapLayer(props.balanceRecords)
     map.addLayer(heatmapLayer)
   }
+
+  applyEmergencyLayers()
 }
 
 onMounted(initMap)
@@ -173,7 +342,11 @@ onUnmounted(() => {
   map = null
 })
 
-watch(() => [props.devices, props.balanceRecords, props.mode], refreshLayers, { deep: true })
+watch(
+  () => [props.devices, props.balanceRecords, props.mode, props.emergencyResult],
+  refreshLayers,
+  { deep: true },
+)
 </script>
 
 <template>

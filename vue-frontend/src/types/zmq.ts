@@ -1,5 +1,12 @@
 /** ZeroMQ 实时看板相关类型 */
 
+/** 数据来源：1=MQTT 2=Modbus TCP 3=C++ 仿真聚合 */
+export const DATA_SOURCE = {
+  MQTT: 1,
+  MODBUS: 2,
+  CPP_AGG: 3,
+} as const
+
 export interface DashboardSnapshotResponse {
   deviceReadings: DeviceReading[]
   recentAlarms: AlarmEvent[]
@@ -25,8 +32,11 @@ export interface AlarmEvent {
   eventType: string
   msgId: string
   deviceId: string
+  deviceName?: string | null
   zoneId: number
   leakLevel: number | null
+  leakLocation?: string | null
+  alarmReason?: string | null
   title: string
   description: string
   eventTime: string

@@ -11,10 +11,10 @@
  *   │  │                                                       │
  *   │  │  1. 从 PostgreSQL 拉取噪声数据 + 设备元信息           │
  *   │  │  2. 声波降噪（中值 + Butterworth + 特征提取）         │
- *   │  │  3. 加载管网拓扑（DB → Fallback 演示管网）            │
- *   │  │  4. Hardy-Cross 水力平差                              │
- *   │  │  5. EPANET 精化仿真（可选，支持 Fallback）            │
- *   │  │  6. 构造 FLOW_AGG 消息 + 异常检测                     │
+ *   │  │  3. 从 PostgreSQL 加载管网拓扑与实测流量/压力           │
+ *   │  │  4. Hardy-Cross 水力平差（边界条件来自实测值）        │
+ *   │  │  5. EPANET 精化仿真（.inp 由数据库拓扑动态生成）      │
+ *   │  │  6. 从 device_flow_press 聚合构造 FLOW_AGG 消息     │
  *   │  │  7. ZeroMQ PUB 推送至 Java 后端                       │
  *   │  │                                                       │
  *   │  └────────────────────────────────────────────────────── ┘
@@ -146,7 +146,8 @@ int main() {
     // --- 测试数据库连接 ---
     const bool db_ok = waternet::pg::test_connection(pg_conn_str);
     if (!db_ok) {
-        println("[Main] WARN 数据库不可用，将使用演示数据运行");
+        println("[Main] FATAL 数据库不可用，引擎需要 PostgreSQL 实测数据才能运行");
+        return 1;
     }
 
     // --- EPANET 配置 ---
@@ -172,13 +173,15 @@ int main() {
         // --------------------------------------------------
         // Step 1: 从 PostgreSQL 拉取数据
         // --------------------------------------------------
-        auto noise_records = db_ok
-            ? waternet::pg::fetch_noise_records(pg_conn_str, noise_query_min)
-            : std::vector<waternet::noise::NoiseRecord>{};
+        const int flow_window_min = std::max(1, agg_interval_sec / 60);
 
-        auto device_metas  = db_ok
-            ? waternet::pg::fetch_device_meta(pg_conn_str)
-            : std::vector<waternet::pg::DeviceMeta>{};
+        auto noise_records = waternet::pg::fetch_noise_records(
+            pg_conn_str, noise_query_min);
+
+        auto device_metas = waternet::pg::fetch_device_meta(pg_conn_str);
+
+        auto flow_press_agg = waternet::pg::fetch_flow_press_agg(
+            pg_conn_str, flow_window_min);
 
         auto [zone_map, type_map] = waternet::pg::build_device_maps(device_metas);
 
@@ -195,45 +198,45 @@ int main() {
         }
 
         // --------------------------------------------------
-        // Step 3: 加载管网拓扑（DB 或演示管网）
+        // Step 3~7: 仿真 + ZMQ 推送（需 pipe_topology）
         // --------------------------------------------------
-        waternet::hydraulic::Network network;
-        if (db_ok) {
-            auto opt_net = waternet::pg::fetch_network(pg_conn_str);
-            network = opt_net.value_or(waternet::hydraulic::build_demo_network());
+        auto network_opt = waternet::pg::fetch_network(pg_conn_str, flow_window_min);
+        if (!network_opt) {
+            println("[Main] WARN pipe_topology 无数据，跳过仿真（请确认 Java 后端已写入演示拓扑）");
+            auto summaries = waternet::pg::to_flow_press_summaries(flow_press_agg);
+            if (!summaries.empty()) {
+                const auto payloads = waternet::zmq_pub::build_payloads(
+                    summaries, agg_interval_sec, zone_map, type_map);
+                const auto sent = publisher->publish_batch(payloads);
+                println("[Main] 无拓扑，仅推送实测聚合: {}/{} 条", sent, payloads.size());
+            }
         } else {
-            network = waternet::hydraulic::build_demo_network();
-            println("[Main] INFO 使用内置演示管网（三环拓扑）");
-        }
+            waternet::hydraulic::Network network = std::move(*network_opt);
 
-        // --------------------------------------------------
-        // Step 4 & 5: 水力平差 + EPANET 仿真（含 Fallback）
-        // --------------------------------------------------
-        const auto sim_result = waternet::epanet::run_simulation(epanet_cfg, network);
-        println("[Main] 仿真完成: {} nodes={} links={} source={}",
-                     sim_result.message,
-                     sim_result.nodes.size(),
-                     sim_result.links.size(),
-                     sim_result.from_epanet ? "EPANET" : "HardyCross");
+            const auto sim_result = waternet::epanet::run_simulation(epanet_cfg, network);
+            println("[Main] 仿真完成: {} nodes={} links={} source={}",
+                         sim_result.message,
+                         sim_result.nodes.size(),
+                         sim_result.links.size(),
+                         sim_result.from_epanet ? "EPANET" : "HardyCross");
 
-        // --------------------------------------------------
-        // Step 6: 构造推送消息 + 异常检测
-        // --------------------------------------------------
-        const auto summaries = waternet::epanet::extract_summary(sim_result);
-        const auto payloads  = waternet::zmq_pub::build_payloads(
-            summaries,
-            agg_interval_sec,
-            zone_map,
-            type_map);
+            auto summaries = waternet::pg::to_flow_press_summaries(flow_press_agg);
+            if (summaries.empty()) {
+                println("[Main] WARN 统计窗口内无流量/压力实测，回退使用仿真摘要");
+                summaries = waternet::epanet::extract_summary(sim_result);
+            } else {
+                println("[Main] FLOW_AGG 来自数据库实测聚合: {} 台设备", summaries.size());
+            }
 
-        // --------------------------------------------------
-        // Step 7: ZeroMQ 推送
-        // --------------------------------------------------
-        if (!payloads.empty()) {
-            const auto sent = publisher->publish_batch(payloads);
-            println("[Main] ZMQ 推送: {}/{} 条成功", sent, payloads.size());
-        } else {
-            println("[Main] WARN 无可推送的消息（summaries 为空）");
+            const auto payloads = waternet::zmq_pub::build_payloads(
+                summaries, agg_interval_sec, zone_map, type_map);
+
+            if (!payloads.empty()) {
+                const auto sent = publisher->publish_batch(payloads);
+                println("[Main] ZMQ 推送: {}/{} 条成功", sent, payloads.size());
+            } else {
+                println("[Main] WARN 无可推送的消息（数据库无实测且仿真摘要为空）");
+            }
         }
 
         // --------------------------------------------------

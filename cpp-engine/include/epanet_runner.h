@@ -56,6 +56,8 @@ struct NodeResult {
  */
 struct LinkResult {
     std::string link_id;    ///< EPANET 管段 ID
+    std::string node_start; ///< 起始节点 ID
+    std::string node_end;   ///< 终止节点 ID
     double      flow;       ///< 流量（m³/s）
     double      velocity;   ///< 流速（m/s）
     double      headloss;   ///< 水头损失（m）
@@ -159,13 +161,15 @@ SimulationResult run_simulation(const EpanetConfig& cfg,
 std::vector<hydraulic::FlowPressSummary> extract_summary(const SimulationResult& result);
 
 /**
- * @brief  生成演示用 EPANET .inp 文件内容（写入 epanet/demo.inp）
+ * @brief  根据数据库加载的 Network 动态生成 EPANET .inp 文件
  *
- * 仅在 inp_file 不存在时调用，确保单机演示场景可直接启动。
- * 内容与 build_demo_network() 的三环管网拓扑对应。
+ * 节点需水量、水源水头、管段几何均来自 {@link hydraulic::Network}，
+ * 不再写入硬编码演示管网。
  *
  * @param  path  目标文件路径
+ * @param  net   从 PostgreSQL 构造的管网
  */
-void write_demo_inp(const std::filesystem::path& path);
+void write_inp_from_network(const std::filesystem::path& path,
+                            const hydraulic::Network&  net);
 
 } // namespace waternet::epanet

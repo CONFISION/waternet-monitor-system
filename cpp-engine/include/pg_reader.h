@@ -40,7 +40,20 @@ struct DeviceMeta {
     std::string device_id;    ///< UUID
     int         zone_id;      ///< 所属 DMA 分区
     short       device_type;  ///< 设备类型 1~4
+    short       device_use;   ///< 设备用途 0/1/2
     std::string device_name;  ///< 显示名称
+};
+
+/**
+ * @brief  单设备在统计窗口内的流量/压力聚合（来自 device_flow_press）
+ */
+struct FlowPressAgg {
+    std::string device_id;
+    double      avg_flow   = 0.0;   ///< m³/h
+    double      max_flow   = 0.0;   ///< m³/h
+    double      avg_press  = 0.0;   ///< MPa
+    double      min_press  = 0.0;   ///< MPa
+    double      max_press  = 0.0;   ///< MPa
 };
 
 // ============================================================
@@ -86,15 +99,38 @@ std::vector<noise::NoiseRecord> fetch_noise_records(const std::string& conn_str,
 std::vector<DeviceMeta> fetch_device_meta(const std::string& conn_str);
 
 /**
- * @brief  从 pipe_topology 构造管网拓扑
+ * @brief  从 pipe_topology + device_flow_press 构造管网拓扑
  *
- * 当拓扑数据库为空时，返回 std::nullopt，主程序应使用演示管网。
+ * 管段几何、管径来自 pipe_topology；节点需水量与初始管段流量来自
+ * device_flow_press 最近实测值（无读数时使用极小默认值）。
  *
- * @param  conn_str  PostgreSQL 连接字符串
+ * @param  conn_str            PostgreSQL 连接字符串
+ * @param  flow_window_minutes  流量/压力查询窗口（分钟）
  * @return 管网拓扑，或 nullopt（数据库无拓扑数据）
  */
 [[nodiscard]]
-std::optional<hydraulic::Network> fetch_network(const std::string& conn_str);
+std::optional<hydraulic::Network> fetch_network(const std::string& conn_str,
+                                                  int flow_window_minutes = 10);
+
+/**
+ * @brief  聚合统计窗口内各设备流量/压力（供 ZMQ FLOW_AGG 推送）
+ *
+ * SQL：按 device_id 对 device_flow_press 做 AVG/MAX/MIN 聚合。
+ *
+ * @param  conn_str  PostgreSQL 连接字符串
+ * @param  minutes   统计窗口（分钟），通常与 AGG_INTERVAL_SEC 对齐
+ * @return 每设备一条聚合记录；无数据时返回空列表
+ */
+[[nodiscard]]
+std::vector<FlowPressAgg> fetch_flow_press_agg(const std::string& conn_str,
+                                                int minutes);
+
+/**
+ * @brief  将数据库聚合结果转换为 ZeroMQ 推送摘要
+ */
+[[nodiscard]]
+std::vector<hydraulic::FlowPressSummary> to_flow_press_summaries(
+    const std::vector<FlowPressAgg>& aggs);
 
 /**
  * @brief  将 DeviceMeta 列表转换为快速查找 Map

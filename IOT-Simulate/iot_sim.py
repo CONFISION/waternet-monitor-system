@@ -68,8 +68,8 @@ logger = logging.getLogger("iot_sim")
 # 全局停止标志
 _STOP = threading.Event()
 
-# unit_id -> SimData 引用（保持对象引用，通过原地修改 values 列表更新寄存器）
-_modbus_simdata: dict[int, SimData] = {}
+# unit_id -> (flow_raw, press_raw)；由刷新线程写入，SimDevice.action 在每次读请求时同步到运行时寄存器
+_register_cache: dict[int, tuple[int, int]] = {}
 
 
 # ── 数据生成 ────────────────────────────────────────────────
@@ -177,14 +177,46 @@ def _mqtt_publisher_loop(spec_mqtt_client_id: str, device_type: str, label: str)
 # ── Modbus TCP 从站 ───────────────────────────────────────────
 
 
+def _make_register_action(unit_id: int):
+    """pymodbus SimRuntime 在启动时会复制 SimData.values，原地修改 values 不会反映到读请求。
+
+    须在 action 回调里把 _register_cache 写入 current_registers（运行时寄存器列表）。
+    """
+
+    async def _action(
+        _function_code: int,
+        _start_address: int,
+        _address: int,
+        _count: int,
+        current_registers: list[int],
+        set_values: list[int] | list[bool] | None,
+    ):
+        if set_values is not None:
+            return None
+        flow_raw, press_raw = _register_cache.get(unit_id, (0, 0))
+        if len(current_registers) >= 1:
+            current_registers[0] = flow_raw
+        if len(current_registers) >= 2:
+            current_registers[1] = press_raw
+        return None
+
+    return _action
+
+
 def _init_modbus_devices() -> list[SimDevice]:
     """为每个 Modbus 从站单元创建 SimDevice（HR[0]=流量, HR[1]=压力）。"""
     devices: list[SimDevice] = []
     for spec in MODBUS_DEVICES:
         # UINT16：流量 raw 最大 500×100=50000，须用无符号 16 位（REGISTERS 为有符号 int16 会溢出崩溃）
         simdata = SimData(address=0, count=2, values=[0, 0], datatype=DataType.UINT16)
-        _modbus_simdata[spec.unit_id] = simdata
-        devices.append(SimDevice(id=spec.unit_id, simdata=[simdata]))
+        _register_cache[spec.unit_id] = (0, 0)
+        devices.append(
+            SimDevice(
+                id=spec.unit_id,
+                simdata=[simdata],
+                action=_make_register_action(spec.unit_id),
+            )
+        )
         logger.info("Modbus 从站已注册: unitId=%d, %s", spec.unit_id, spec.label)
     return devices
 
@@ -219,10 +251,7 @@ def _modbus_register_updater() -> None:
                 press = _gen_pressure()
                 flow_raw = int(round(flow * MODBUS_FLOW_SCALE))
                 press_raw = int(round(press * MODBUS_PRESS_SCALE))
-                # 原地修改列表元素，保持服务器持有的对象引用不变
-                simdata = _modbus_simdata[spec.unit_id]
-                simdata.values[0] = flow_raw
-                simdata.values[1] = press_raw
+                _register_cache[spec.unit_id] = (flow_raw, press_raw)
                 logger.info(
                     "[%s] 寄存器更新 unitId=%d flow=%.2f press=%.3f (raw=%d,%d)",
                     spec.label, spec.unit_id, flow, press, flow_raw, press_raw,

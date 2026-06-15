@@ -2,6 +2,9 @@ package com.waternet.backend.order.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.waternet.backend.auth.enums.UserRole;
+import com.waternet.backend.auth.security.SecurityUtils;
+import com.waternet.backend.auth.security.UserPrincipal;
 import com.waternet.backend.common.BusinessException;
 import com.waternet.backend.common.ErrorCode;
 import com.waternet.backend.common.PageResult;
@@ -9,9 +12,11 @@ import com.waternet.backend.device.enums.DeviceType;
 import com.waternet.backend.entity.DmaZone;
 import com.waternet.backend.entity.PipeDevice;
 import com.waternet.backend.entity.RepairOrder;
+import com.waternet.backend.entity.SysUser;
 import com.waternet.backend.mapper.DmaZoneMapper;
 import com.waternet.backend.mapper.PipeDeviceMapper;
 import com.waternet.backend.mapper.RepairOrderMapper;
+import com.waternet.backend.mapper.SysUserMapper;
 import com.waternet.backend.order.dto.request.RepairOrderPageQuery;
 import com.waternet.backend.order.dto.response.RepairOrderResponse;
 import com.waternet.backend.order.dto.response.RepairOrderStatisticsResponse;
@@ -37,6 +42,7 @@ public class RepairOrderQueryService {
     private final RepairOrderMapper repairOrderMapper;
     private final PipeDeviceMapper pipeDeviceMapper;
     private final DmaZoneMapper dmaZoneMapper;
+    private final SysUserMapper sysUserMapper;
 
     /**
      * 分页查询工单，支持按设备、状态、漏损等级筛选，按创建时间倒序。
@@ -44,7 +50,7 @@ public class RepairOrderQueryService {
     public PageResult<RepairOrderResponse> page(RepairOrderPageQuery query) {
         validateFilters(query);
 
-        LambdaQueryWrapper<RepairOrder> wrapper = buildFilterWrapper(query)
+        LambdaQueryWrapper<RepairOrder> wrapper = applyDataScope(buildFilterWrapper(query))
                 .orderByDesc(RepairOrder::getCreateTime);
 
         Page<RepairOrder> page = repairOrderMapper.selectPage(
@@ -65,6 +71,7 @@ public class RepairOrderQueryService {
     /** 按工单 ID 查询详情 */
     public RepairOrderResponse getById(UUID orderId) {
         RepairOrder order = loadOrder(orderId);
+        assertReadable(order);
         return toResponse(order);
     }
 
@@ -77,8 +84,8 @@ public class RepairOrderQueryService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "设备ID不能为空");
         }
 
-        List<RepairOrder> orders = repairOrderMapper.selectList(new LambdaQueryWrapper<RepairOrder>()
-                .eq(RepairOrder::getDeviceId, deviceId.trim())
+        List<RepairOrder> orders = repairOrderMapper.selectList(applyDataScope(new LambdaQueryWrapper<RepairOrder>()
+                .eq(RepairOrder::getDeviceId, deviceId.trim()))
                 .orderByDesc(RepairOrder::getCreateTime)
                 .last("LIMIT 50"));
 
@@ -110,9 +117,35 @@ public class RepairOrderQueryService {
     }
 
     private long countByStatus(short status) {
-        Long count = repairOrderMapper.selectCount(new LambdaQueryWrapper<RepairOrder>()
-                .eq(RepairOrder::getOrderStatus, status));
+        Long count = repairOrderMapper.selectCount(applyDataScope(new LambdaQueryWrapper<RepairOrder>()
+                .eq(RepairOrder::getOrderStatus, status)));
         return count != null ? count : 0L;
+    }
+
+    /**
+     * 数据权限：普通用户持有 {@code data:order:own} 时仅可查看指派给自己的工单。
+     */
+    private LambdaQueryWrapper<RepairOrder> applyDataScope(LambdaQueryWrapper<RepairOrder> wrapper) {
+        UserPrincipal principal = SecurityUtils.currentUser();
+        if (principal.getRoleId() == UserRole.SUPER_ADMIN.getId()) {
+            return wrapper;
+        }
+        if (principal.hasPermission("data:order:own")) {
+            wrapper.eq(RepairOrder::getAssignUserId, principal.getUserId());
+        }
+        return wrapper;
+    }
+
+    private void assertReadable(RepairOrder order) {
+        UserPrincipal principal = SecurityUtils.currentUser();
+        if (principal.getRoleId() == UserRole.SUPER_ADMIN.getId()) {
+            return;
+        }
+        if (principal.hasPermission("data:order:own")
+                && (order.getAssignUserId() == null
+                || !order.getAssignUserId().equals(principal.getUserId()))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "无权查看该工单");
+        }
     }
 
     private void validateFilters(RepairOrderPageQuery query) {
@@ -152,7 +185,18 @@ public class RepairOrderQueryService {
                 .finishTime(order.getFinishTime());
 
         enrichDeviceInfo(builder, order.getDeviceId());
+        enrichAssignUser(builder, order.getAssignUserId());
         return builder.build();
+    }
+
+    private void enrichAssignUser(RepairOrderResponse.RepairOrderResponseBuilder builder, Integer assignUserId) {
+        if (assignUserId == null) {
+            return;
+        }
+        SysUser user = sysUserMapper.selectById(assignUserId);
+        if (user != null) {
+            builder.assignUserName(user.getUserName());
+        }
     }
 
     private void enrichDeviceInfo(RepairOrderResponse.RepairOrderResponseBuilder builder, String deviceId) {

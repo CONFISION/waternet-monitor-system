@@ -72,6 +72,8 @@ waternet:
       press-low: 0.20
       press-high: 1.40
       flow-spike: 450.0
+  emergency:
+    max-burst-pipes: 5
   pressure:
     default-config-classpath: classpath:default-config.yml
     user-config-file: ./config/config.yml

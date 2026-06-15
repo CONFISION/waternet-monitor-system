@@ -40,6 +40,14 @@ public enum ErrorCode {
     ORDER_NOT_FOUND(3201, "抢修工单不存在"),
     ORDER_STATUS_INVALID(3202, "工单状态不合法"),
     ORDER_LEAK_LEVEL_INVALID(3203, "漏损等级不合法"),
+    ORDER_STATUS_TRANSITION_INVALID(3204, "工单状态不允许此变更"),
+    ORDER_NOT_ASSIGNED(3205, "请先指派处理人再开始处理"),
+
+    // 应急调度模块（3301~3399）
+    EMERGENCY_BURST_LIMIT_EXCEEDED(3301, "爆管条数超过上限"),
+    EMERGENCY_NODE_NOT_FOUND(3302, "管网节点不存在"),
+    EMERGENCY_PIPE_NOT_FOUND(3303, "爆管管段在拓扑中不存在"),
+    EMERGENCY_ZONE_NOT_FOUND(3304, "DMA分区不存在"),
 
     INTERNAL_ERROR(500, "服务器内部错误");
 

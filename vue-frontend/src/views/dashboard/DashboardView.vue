@@ -70,8 +70,18 @@ onMounted(async () => {
               :timestamp="alarm.eventTime"
               :type="alarm.leakLevel && alarm.leakLevel >= 3 ? 'danger' : 'warning'"
             >
-              <p class="alarm-title">{{ alarm.title }}</p>
-              <p class="alarm-desc">{{ alarm.description }}</p>
+              <p class="alarm-row">
+                <span class="alarm-label">漏损设备</span>
+                <span class="alarm-value">{{ alarm.deviceName || alarm.deviceId }}</span>
+              </p>
+              <p class="alarm-row">
+                <span class="alarm-label">位置</span>
+                <span class="alarm-value">{{ alarm.leakLocation || '未知位置' }}</span>
+              </p>
+              <p class="alarm-row">
+                <span class="alarm-label">报警理由</span>
+                <span class="alarm-value">{{ alarm.alarmReason || alarm.description }}</span>
+              </p>
               <el-tag v-if="alarm.orderCreated" size="small" type="success">已生成工单</el-tag>
             </el-timeline-item>
           </el-timeline>
@@ -87,15 +97,20 @@ onMounted(async () => {
   min-height: 380px;
 }
 
-.alarm-title {
+.alarm-row {
   margin: 0 0 4px;
-  font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-.alarm-desc {
-  margin: 0 0 6px;
-  font-size: 12px;
+.alarm-label {
+  display: inline-block;
+  width: 64px;
   color: #8c8c8c;
+}
+
+.alarm-value {
+  color: #262626;
+  font-weight: 500;
 }
 </style>

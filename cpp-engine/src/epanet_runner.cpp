@@ -113,6 +113,18 @@ void EpanetProject::open(const EpanetConfig& cfg) {
 #endif
 }
 
+#ifdef WATERNET_USE_EPANET
+namespace {
+
+std::string epanet_error_text(int errcode) {
+    char buf[256] = {};
+    EN_geterror(errcode, buf, static_cast<int>(sizeof(buf)));
+    return std::string(buf);
+}
+
+} // anonymous namespace
+#endif
+
 SimulationResult EpanetProject::run_hydraulics() {
     SimulationResult result;
     result.from_epanet = false;
@@ -126,13 +138,15 @@ SimulationResult EpanetProject::run_hydraulics() {
     // EPANET 2.2 要求：EN_openH → EN_initH → EN_runH → EN_nextH → EN_closeH
     int err = EN_openH(impl_->handle);
     if (err > 100) {
-        result.message = std::format("EN_openH 失败，错误码: {}", err);
+        result.message = std::format("EN_openH 失败，错误码 {}: {}",
+                                     err, epanet_error_text(err));
         return result;
     }
 
     err = EN_initH(impl_->handle, EN_SAVE);
     if (err > 100) {
-        result.message = std::format("EN_initH 失败，错误码: {}", err);
+        result.message = std::format("EN_initH 失败，错误码 {}: {}",
+                                     err, epanet_error_text(err));
         return result;
     }
 
@@ -181,16 +195,27 @@ SimulationResult EpanetProject::run_hydraulics() {
         char id[EN_MAXID + 1] = {};
         EN_getlinkid(impl_->handle, i, id);
 
+        int start_node = 0;
+        int end_node   = 0;
+        EN_getlinknodes(impl_->handle, i, &start_node, &end_node);
+
+        char start_id[EN_MAXID + 1] = {};
+        char end_id[EN_MAXID + 1]   = {};
+        EN_getnodeid(impl_->handle, start_node, start_id);
+        EN_getnodeid(impl_->handle, end_node, end_id);
+
         double flow = 0.0, velocity = 0.0, headloss = 0.0;
         EN_getlinkvalue(impl_->handle, i, EN_FLOW,     &flow);
         EN_getlinkvalue(impl_->handle, i, EN_VELOCITY, &velocity);
         EN_getlinkvalue(impl_->handle, i, EN_HEADLOSS, &headloss);
 
         result.links.push_back(LinkResult{
-            .link_id  = id,
-            .flow     = flow / 3600.0,  // m³/h → m³/s
-            .velocity = velocity,
-            .headloss = headloss,
+            .link_id    = id,
+            .node_start = start_id,
+            .node_end   = end_id,
+            .flow       = flow / 3600.0,  // m³/h → m³/s
+            .velocity   = velocity,
+            .headloss   = headloss,
         });
     }
 
@@ -256,10 +281,12 @@ SimulationResult from_hardy_cross(const hydraulic::BalancedResult& balanced,
         const double area     = std::numbers::pi * p.diameter_m * p.diameter_m / 4.0;
         const double velocity = (area > 1e-9) ? (p.flow_m3s / area) : 0.0;
         result.links.push_back(LinkResult{
-            .link_id  = p.id,
-            .flow     = p.flow_m3s,
-            .velocity = velocity,
-            .headloss = hydraulic::head_loss(p),
+            .link_id    = p.id,
+            .node_start = p.node_start,
+            .node_end   = p.node_end,
+            .flow       = p.flow_m3s,
+            .velocity   = velocity,
+            .headloss   = hydraulic::head_loss(p),
         });
     }
 
@@ -274,18 +301,11 @@ SimulationResult from_hardy_cross(const hydraulic::BalancedResult& balanced,
 
 SimulationResult run_simulation(const EpanetConfig&       cfg,
                                  const hydraulic::Network& network) {
-    // 先执行 Hardy-Cross 平差（EPANET 以此为初始条件，Fallback 直接使用）
     auto balanced = hydraulic::hardy_cross(network);
 
-    // 尝试 EPANET 路径
-    if (!cfg.inp_file.empty()) {
+    if (!cfg.inp_file.empty() && !network.nodes.empty()) {
         try {
-            // 若 .inp 不存在，先生成演示文件
-            if (!std::filesystem::exists(cfg.inp_file)) {
-                println("[EpanetRunner] INFO .inp 不存在，生成演示文件: {}",
-                             cfg.inp_file.string());
-                write_demo_inp(cfg.inp_file);
-            }
+            write_inp_from_network(cfg.inp_file, network);
 
             EpanetProject proj;
             proj.open(cfg);
@@ -293,7 +313,6 @@ SimulationResult run_simulation(const EpanetConfig&       cfg,
             if (result.from_epanet) {
                 return result;
             }
-            // EPANET 运行但未产生有效结果，回退
             println("[EpanetRunner] WARN EPANET 未产出有效结果: {}，切换 Fallback",
                          result.message);
         } catch (const std::exception& ex) {
@@ -302,7 +321,6 @@ SimulationResult run_simulation(const EpanetConfig&       cfg,
         }
     }
 
-    // Fallback：使用 Hardy-Cross 结果
     return from_hardy_cross(balanced, network);
 }
 
@@ -311,33 +329,39 @@ SimulationResult run_simulation(const EpanetConfig&       cfg,
 // ============================================================
 
 std::vector<hydraulic::FlowPressSummary> extract_summary(const SimulationResult& result) {
-    constexpr double METER_TO_MPA = 1000.0 * 9.81 / 1.0e6;  // ρ·g / 1e6
+    constexpr double METER_TO_MPA = 1000.0 * 9.81 / 1.0e6;
+    constexpr double M3S_TO_M3H   = 3600.0;
+
+    std::unordered_map<std::string, std::vector<double>> node_flows;
+    for (const auto& lk : result.links) {
+        if (lk.node_start.empty() || lk.node_end.empty()) {
+            continue;
+        }
+        const double q_m3h = std::abs(lk.flow) * M3S_TO_M3H;
+        node_flows[lk.node_start].push_back(q_m3h);
+        node_flows[lk.node_end].push_back(-q_m3h);
+    }
 
     std::vector<hydraulic::FlowPressSummary> summaries;
     summaries.reserve(result.nodes.size());
 
-    // 建立节点 → 相关管段流量的映射
-    std::unordered_map<std::string, std::vector<double>> node_flows;
-    for (const auto& lk : result.links) {
-        // 简化：管段 ID 以 "P-START-END" 格式，此处直接用流量值分配给两端节点
-        // 实际项目中可通过 EN_getlinknodes 获取节点对
-        (void)lk;  // 节点-管段关联在 nodes 摘要中近似处理
-    }
-
     for (const auto& nd : result.nodes) {
-        const double press_mpa = std::clamp(nd.pressure * METER_TO_MPA, 0.0, 1.6);
+        if (nd.node_id.starts_with("SRC")) {
+            continue;
+        }
 
-        // 从 links 中查找与该节点相连的管段流量（简化：取全网平均）
         double avg_flow_m3h = 0.0;
         double max_flow_m3h = 0.0;
-        if (!result.links.empty()) {
-            for (const auto& lk : result.links) {
-                const double q_m3h = std::abs(lk.flow) * 3600.0;
-                avg_flow_m3h += q_m3h;
-                max_flow_m3h  = std::max(max_flow_m3h, q_m3h);
+        if (node_flows.count(nd.node_id)) {
+            const auto& flows = node_flows.at(nd.node_id);
+            for (double f : flows) {
+                avg_flow_m3h += std::abs(f);
+                max_flow_m3h  = std::max(max_flow_m3h, std::abs(f));
             }
-            avg_flow_m3h /= static_cast<double>(result.links.size());
+            avg_flow_m3h /= static_cast<double>(flows.size());
         }
+
+        const double press_mpa = std::clamp(nd.pressure * METER_TO_MPA, 0.0, 1.6);
 
         summaries.push_back(hydraulic::FlowPressSummary{
             .device_id  = nd.node_id,
@@ -353,11 +377,11 @@ std::vector<hydraulic::FlowPressSummary> extract_summary(const SimulationResult&
 }
 
 // ============================================================
-// 生成演示用 EPANET .inp 文件
+// 根据 Network 动态生成 EPANET .inp
 // ============================================================
 
-void write_demo_inp(const std::filesystem::path& path) {
-    // 创建目录（若不存在）
+void write_inp_from_network(const std::filesystem::path& path,
+                            const hydraulic::Network&      net) {
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path());
     }
@@ -368,37 +392,44 @@ void write_demo_inp(const std::filesystem::path& path) {
             "[EpanetRunner] 无法创建 .inp 文件: {}", path.string()));
     }
 
-    // EPANET 2.2 .inp format (SI units, CMH flow units)
-    // Title section must be ASCII-only; EPANET C library cannot parse UTF-8/CJK chars
-    f << R"([TITLE]
-WaterNet Demo Network - Three-Loop Topology
-Auto-generated: cpp-engine/epanet/demo.inp
+    f << "[TITLE]\n";
+    f << "WaterNet Network from PostgreSQL\n";
+    f << "Auto-generated at runtime\n\n";
 
-[JUNCTIONS]
-;ID              Elev    Demand
- DC01-IN         10      28.8
- DC01-PA         8       21.6
- DC02-IN         9       25.2
- DC02-PA         7       18.0
- DC03-IN         11      32.4
- DC03-PA         6       54.0
+    f << "[JUNCTIONS]\n";
+    f << ";ID              Elev    Demand\n";
+    for (const auto& nd : net.nodes) {
+        if (nd.is_reservoir) {
+            continue;
+        }
+        const double demand_cmh = std::max(0.0, nd.demand_m3s * 3600.0);
+        const double elev_m     = std::max(0.0, nd.head_m * 0.1);
+        f << std::format(" {:<16} {:6.1f} {:8.2f}\n", nd.id, elev_m, demand_cmh);
+    }
 
-[RESERVOIRS]
-;ID              Head
- SRC-01          35.0
+    f << "\n[RESERVOIRS]\n";
+    f << ";ID              Head\n";
+    for (const auto& nd : net.nodes) {
+        if (!nd.is_reservoir) {
+            continue;
+        }
+        f << std::format(" {:<16} {:6.1f}\n", nd.id, nd.head_m);
+    }
 
-[PIPES]
-;ID         Node1     Node2       Length  Diameter  Roughness
- P-S-1      SRC-01    DC01-IN     500     200       0.26
- P-1-2      DC01-IN   DC01-PA     300     150       0.26
- P-2-3      DC01-PA   DC02-IN     400     150       0.26
- P-3-4      DC02-IN   DC02-PA     350     120       0.26
- P-4-5      DC02-PA   DC03-IN     450     120       0.26
- P-5-6      DC03-IN   DC03-PA     280     100       0.26
- P-6-1      DC03-PA   DC01-IN     600     200       0.26
- P-2-4      DC01-PA   DC02-PA     320     100       0.26
- P-4-6      DC02-PA   DC03-PA     380     100       0.26
+    f << "\n[PIPES]\n";
+    f << ";ID         Node1     Node2       Length  Diameter  Roughness\n";
+    for (const auto& p : net.pipes) {
+        f << std::format(
+            " {:<11}{:<10}{:<12}{:8.1f}{:10.0f}{:10.2f}\n",
+            p.id,
+            p.node_start,
+            p.node_end,
+            p.length_m,
+            p.diameter_m * 1000.0,
+            p.roughness * 1000.0);
+    }
 
+    f << R"(
 [TIMES]
  Duration           1:00
  Hydraulic Timestep 0:05
@@ -422,7 +453,8 @@ Auto-generated: cpp-engine/epanet/demo.inp
 )";
 
     f.close();
-    println("[EpanetRunner] INFO 演示 .inp 文件已生成: {}", path.string());
+    println("[EpanetRunner] INFO 已从数据库拓扑生成 .inp: {} (nodes={} pipes={})",
+                 path.string(), net.nodes.size(), net.pipes.size());
 }
 
 } // namespace waternet::epanet

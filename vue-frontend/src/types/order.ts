@@ -13,6 +13,7 @@ export interface RepairOrderResponse {
   orderStatus: number
   orderStatusName: string
   assignUserId: number | null
+  assignUserName: string | null
   createTime: string
   finishTime: string | null
 }
@@ -30,6 +31,14 @@ export interface RepairOrderPageQuery {
   deviceId?: string
   orderStatus?: number
   leakLevel?: number
+}
+
+export interface RepairOrderAssignRequest {
+  assignUserId: number
+}
+
+export interface RepairOrderStatusUpdateRequest {
+  orderStatus: number
 }
 
 export const ORDER_STATUSES = [

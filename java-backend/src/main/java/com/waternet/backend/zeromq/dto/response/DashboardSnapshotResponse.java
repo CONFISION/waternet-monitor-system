@@ -40,7 +40,7 @@ public class DashboardSnapshotResponse {
         private BigDecimal noiseFreq;
         /** 噪声分贝（dB），噪声记录仪 IoT 读数 */
         private BigDecimal noiseDb;
-        /** 数据来源：1=MQTT 2=Modbus TCP，对齐 device_flow_press.data_source */
+        /** 数据来源：1=MQTT 2=Modbus TCP 3=C++ 仿真聚合 */
         private Short dataSource;
         private Boolean isAbnormal;
         private String abnormalType;
@@ -56,8 +56,14 @@ public class DashboardSnapshotResponse {
         private String eventType;
         private String msgId;
         private String deviceId;
+        /** 漏损/异常关联设备名称 */
+        private String deviceName;
         private Integer zoneId;
         private Short leakLevel;
+        /** 漏损或异常位置（分区或 AI 研判位置） */
+        private String leakLocation;
+        /** 报警理由（人类可读） */
+        private String alarmReason;
         private String title;
         private String description;
         private LocalDateTime eventTime;

@@ -1,17 +1,37 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import StatCard from '@/components/common/StatCard.vue'
-import { fetchOrderPage, fetchOrderDetail, fetchOrderStatistics } from '@/api/order'
+import { useAuthStore } from '@/stores/auth'
+import { fetchUserList } from '@/api/user'
+import {
+  fetchOrderPage,
+  fetchOrderDetail,
+  fetchOrderStatistics,
+  assignOrder,
+  updateOrderStatus,
+} from '@/api/order'
 import type { RepairOrderResponse } from '@/types/order'
 import { ORDER_STATUSES, LEAK_LEVELS } from '@/types/order'
+import type { UserInfoResponse } from '@/types/auth'
 
-/** 抢修工单管理：分页查询 + 详情抽屉 + 统计概览 */
+/** 抢修工单管理：分页查询 + 详情抽屉 + 指派/完成 */
+const auth = useAuthStore()
 const loading = ref(false)
+const actionLoading = ref(false)
 const tableData = ref<RepairOrderResponse[]>([])
 const total = ref(0)
 const stats = ref({ total: 0, pending: 0, inProgress: 0, completed: 0 })
 const detailVisible = ref(false)
 const detail = ref<RepairOrderResponse | null>(null)
+
+const assignDialogVisible = ref(false)
+const assignTarget = ref<RepairOrderResponse | null>(null)
+const userOptions = ref<UserInfoResponse[]>([])
+const assignForm = reactive({ assignUserId: undefined as number | undefined })
+
+const canAssign = computed(() => auth.hasPerm('api:order:assign'))
+const canComplete = computed(() => auth.hasPerm('api:order:update-status'))
 
 const query = reactive({
   page: 1,
@@ -36,6 +56,10 @@ async function loadData() {
   }
 }
 
+async function refreshAll() {
+  await Promise.all([loadStats(), loadData()])
+}
+
 async function showDetail(orderId: string) {
   detail.value = await fetchOrderDetail(orderId)
   detailVisible.value = true
@@ -53,9 +77,66 @@ function leakTagType(level: number) {
   return 'info'
 }
 
+function canAssignRow(row: RepairOrderResponse) {
+  return canAssign.value && row.orderStatus === 0
+}
+
+function canCompleteRow(row: RepairOrderResponse) {
+  return canComplete.value && row.orderStatus === 1
+}
+
+async function openAssign(row: RepairOrderResponse) {
+  assignTarget.value = row
+  assignForm.assignUserId = row.assignUserId ?? undefined
+  if (userOptions.value.length === 0) {
+    const users = await fetchUserList()
+    userOptions.value = users.filter((u) => u.userStatus)
+  }
+  assignDialogVisible.value = true
+}
+
+async function submitAssign() {
+  if (!assignTarget.value || assignForm.assignUserId == null) {
+    ElMessage.warning('请选择指派人员')
+    return
+  }
+  actionLoading.value = true
+  try {
+    const updated = await assignOrder(assignTarget.value.orderId, {
+      assignUserId: assignForm.assignUserId,
+    })
+    ElMessage.success('指派成功')
+    assignDialogVisible.value = false
+    if (detail.value?.orderId === updated.orderId) {
+      detail.value = updated
+    }
+    await refreshAll()
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+async function completeOrder(row: RepairOrderResponse) {
+  await ElMessageBox.confirm(
+    `确认将工单标记为已完成？\n设备：${row.deviceId}`,
+    '完成工单',
+    { type: 'warning', confirmButtonText: '确认完成', cancelButtonText: '取消' },
+  )
+  actionLoading.value = true
+  try {
+    const updated = await updateOrderStatus(row.orderId, { orderStatus: 2 })
+    ElMessage.success('工单已完成')
+    if (detail.value?.orderId === updated.orderId) {
+      detail.value = updated
+    }
+    await refreshAll()
+  } finally {
+    actionLoading.value = false
+  }
+}
+
 onMounted(async () => {
-  await loadStats()
-  await loadData()
+  await refreshAll()
 })
 </script>
 
@@ -98,10 +179,33 @@ onMounted(async () => {
             <el-tag :type="statusTagType(row.orderStatus)" size="small">{{ row.orderStatusName }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="指派人员" width="110" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.assignUserName ?? (row.assignUserId != null ? `用户#${row.assignUserId}` : '未指派') }}
+          </template>
+        </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="170" />
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" :width="canAssign || canComplete ? 180 : 90" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="showDetail(row.orderId)">详情</el-button>
+            <el-button
+              v-if="canAssignRow(row)"
+              link
+              type="warning"
+              :disabled="actionLoading"
+              @click="openAssign(row)"
+            >
+              指派
+            </el-button>
+            <el-button
+              v-if="canCompleteRow(row)"
+              link
+              type="success"
+              :disabled="actionLoading"
+              @click="completeOrder(row)"
+            >
+              完成
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -126,12 +230,60 @@ onMounted(async () => {
           <el-descriptions-item label="漏损等级">{{ detail.leakLevelName }}</el-descriptions-item>
           <el-descriptions-item label="漏损位置">{{ detail.leakLocation ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="工单状态">{{ detail.orderStatusName }}</el-descriptions-item>
-          <el-descriptions-item label="指派人员">{{ detail.assignUserId ?? '未指派' }}</el-descriptions-item>
+          <el-descriptions-item label="指派人员">
+            {{ detail.assignUserName ?? (detail.assignUserId != null ? `用户#${detail.assignUserId}` : '未指派') }}
+          </el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ detail.createTime }}</el-descriptions-item>
           <el-descriptions-item label="完成时间">{{ detail.finishTime ?? '-' }}</el-descriptions-item>
         </el-descriptions>
+
+        <div v-if="canAssignRow(detail) || canCompleteRow(detail)" class="drawer-actions">
+          <el-button
+            v-if="canAssignRow(detail)"
+            type="warning"
+            :loading="actionLoading"
+            @click="openAssign(detail)"
+          >
+            指派处理人
+          </el-button>
+          <el-button
+            v-if="canCompleteRow(detail)"
+            type="success"
+            :loading="actionLoading"
+            @click="completeOrder(detail)"
+          >
+            标记完成
+          </el-button>
+        </div>
       </template>
     </el-drawer>
+
+    <el-dialog v-model="assignDialogVisible" title="指派处理人" width="400px" destroy-on-close>
+      <el-form label-width="88px">
+        <el-form-item label="工单设备">
+          <span>{{ assignTarget?.deviceId }}</span>
+        </el-form-item>
+        <el-form-item label="处理人" required>
+          <el-select
+            v-model="assignForm.assignUserId"
+            placeholder="选择处理人"
+            filterable
+            style="width: 100%"
+          >
+            <el-option
+              v-for="u in userOptions"
+              :key="u.userId"
+              :label="`${u.username}（${u.roleName}）`"
+              :value="u.userId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="assignDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="actionLoading" @click="submitAssign">确认指派</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -139,5 +291,11 @@ onMounted(async () => {
 .pagination {
   margin-top: 16px;
   justify-content: flex-end;
+}
+
+.drawer-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
 }
 </style>
