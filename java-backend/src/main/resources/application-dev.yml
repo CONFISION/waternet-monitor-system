@@ -17,6 +17,7 @@ waternet:
   zmq:
     enabled: true
     connect-address: tcp://127.0.0.1:5555
+    python-pub-connect-address: tcp://127.0.0.1:5556
     reconnect-interval-ms: 5000
     recv-timeout-ms: 1000
     thread-restart-delay-ms: 3000

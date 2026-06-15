@@ -1,12 +1,13 @@
 [project]
 name = "ai-python"
-version = "0.1.0"
-description = "Add your description here"
+version = "1.0.0"
+description = "WaterNet 漏损 AI 研判模块：Deepseek API + ZeroMQ + scikit-learn"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "loguru>=0.7.3",
-    "pandas>=3.0.3",
+    "httpx>=0.28.0",
+    "numpy>=2.0.0",
+    "python-dotenv>=1.1.0",
     "pyzmq>=27.1.0",
     "scikit-learn>=1.9.0",
 ]

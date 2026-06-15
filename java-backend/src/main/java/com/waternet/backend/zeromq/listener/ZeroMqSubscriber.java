@@ -21,6 +21,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * ZeroMQ 订阅客户端：套接字创建、独立监听线程、消息分发、断连重连与线程自愈。
  *
+ * <p>双路订阅设计：
+ * <ul>
+ *   <li>cppSocket → C++ FLOW_AGG（{@code connectAddress}，默认 5555）</li>
+ *   <li>pythonSocket → Python AI_ALARM（{@code pythonPubConnectAddress}，默认 5556）</li>
+ * </ul>
+ * 避免 C++ 与 Python 两个 PUB 绑定同一端口冲突。</p>
+ *
  * <p>运行在后台守护线程，不阻塞 SpringBoot Web 主线程。
  * 项目关闭时通过 {@link PreDestroy} 优雅释放 ZMQ 资源。</p>
  */
@@ -37,7 +44,8 @@ public class ZeroMqSubscriber {
 
     private Thread listenerThread;
     private ZContext context;
-    private ZMQ.Socket socket;
+    private ZMQ.Socket cppSocket;
+    private ZMQ.Socket pythonSocket;
 
     public ZeroMqSubscriber(ZeroMqProperties properties,
                             ZeroMqStatusService statusService,
@@ -66,7 +74,7 @@ public class ZeroMqSubscriber {
     public void shutdown() {
         shutdown.set(true);
         running.set(false);
-        closeSocketQuietly();
+        closeSocketsQuietly();
         if (listenerThread != null) {
             listenerThread.interrupt();
             try {
@@ -107,7 +115,7 @@ public class ZeroMqSubscriber {
                 log.error("ZeroMQ 监听线程异常: {}", ex.getMessage(), ex);
                 statusService.markDisconnected(ex.getMessage());
             } finally {
-                closeSocketQuietly();
+                closeSocketsQuietly();
                 statusService.markDisconnected("连接已关闭");
             }
 
@@ -126,46 +134,55 @@ public class ZeroMqSubscriber {
     }
 
     private void connectAndSubscribe() {
-        closeSocketQuietly();
+        closeSocketsQuietly();
 
         context = new ZContext();
-        socket = context.createSocket(SocketType.SUB);
-        socket.setReceiveTimeOut((int) properties.getRecvTimeoutMs());
-        socket.setLinger(0);
+        int recvTimeout = (int) properties.getRecvTimeoutMs();
 
-        String address = properties.resolvedConnectAddress();
-        log.info("ZeroMQ 订阅端连接中: {}", address);
-        socket.connect(address);
+        // C++ FLOW_AGG 订阅套接字
+        cppSocket = context.createSocket(SocketType.SUB);
+        cppSocket.setReceiveTimeOut(recvTimeout);
+        cppSocket.setLinger(0);
+        String cppAddress = properties.resolvedConnectAddress();
+        log.info("ZeroMQ C++ 订阅端连接中: {}", cppAddress);
+        cppSocket.connect(cppAddress);
+        String flowAggTopic = properties.getTopic().getCppFlowAgg();
+        cppSocket.subscribe(flowAggTopic.getBytes(StandardCharsets.UTF_8));
+        log.info("ZeroMQ 已订阅 C++ 主题: {} @ {}", flowAggTopic, cppAddress);
 
-        for (String topic : handlerByTopic.keySet()) {
-            socket.subscribe(topic.getBytes(StandardCharsets.UTF_8));
-            log.info("ZeroMQ 已订阅主题: {}", topic);
-        }
+        // Python AI_ALARM 订阅套接字（独立端口）
+        pythonSocket = context.createSocket(SocketType.SUB);
+        pythonSocket.setReceiveTimeOut(recvTimeout);
+        pythonSocket.setLinger(0);
+        String pythonAddress = properties.resolvedPythonPubConnectAddress();
+        log.info("ZeroMQ Python 订阅端连接中: {}", pythonAddress);
+        pythonSocket.connect(pythonAddress);
+        String aiAlarmTopic = properties.getTopic().getPythonAiAlarm();
+        pythonSocket.subscribe(aiAlarmTopic.getBytes(StandardCharsets.UTF_8));
+        log.info("ZeroMQ 已订阅 Python 主题: {} @ {}", aiAlarmTopic, pythonAddress);
 
         statusService.markConnected();
-        log.info("ZeroMQ 订阅端连接成功，开始监听消息");
+        log.info("ZeroMQ 双路订阅连接成功，开始监听消息");
     }
 
     private void receiveMessages() {
+        ZMQ.Poller poller = context.createPoller(2);
+        poller.register(cppSocket, ZMQ.Poller.POLLIN);
+        poller.register(pythonSocket, ZMQ.Poller.POLLIN);
+
         while (!shutdown.get() && running.get()) {
             try {
-                byte[] topicFrame = socket.recv(0);
-                if (topicFrame == null) {
+                int ready = poller.poll(properties.getRecvTimeoutMs());
+                if (ready == 0) {
                     continue;
                 }
 
-                byte[] bodyFrame = socket.recv(0);
-                if (bodyFrame == null || bodyFrame.length == 0) {
-                    log.warn("接收空消息体，已丢弃");
-                    continue;
+                if (poller.pollin(0)) {
+                    processSocket(cppSocket);
                 }
-
-                String topic = new String(topicFrame, StandardCharsets.UTF_8);
-                String body = new String(bodyFrame, StandardCharsets.UTF_8);
-
-                statusService.recordMessage(topic);
-                dispatch(topic, body);
-
+                if (poller.pollin(1)) {
+                    processSocket(pythonSocket);
+                }
             } catch (org.zeromq.ZMQException ex) {
                 if (shutdown.get()) {
                     break;
@@ -174,8 +191,30 @@ public class ZeroMqSubscriber {
                 statusService.markDisconnected("套接字接收异常: " + ex.getMessage());
                 sleep(properties.getReconnectIntervalMs());
                 connectAndSubscribe();
+                poller = context.createPoller(2);
+                poller.register(cppSocket, ZMQ.Poller.POLLIN);
+                poller.register(pythonSocket, ZMQ.Poller.POLLIN);
             }
         }
+    }
+
+    private void processSocket(ZMQ.Socket socket) {
+        byte[] topicFrame = socket.recv(0);
+        if (topicFrame == null) {
+            return;
+        }
+
+        byte[] bodyFrame = socket.recv(0);
+        if (bodyFrame == null || bodyFrame.length == 0) {
+            log.warn("接收空消息体，已丢弃");
+            return;
+        }
+
+        String topic = new String(topicFrame, StandardCharsets.UTF_8);
+        String body = new String(bodyFrame, StandardCharsets.UTF_8);
+
+        statusService.recordMessage(topic);
+        dispatch(topic, body);
     }
 
     private void dispatch(String topic, String jsonBody) {
@@ -192,14 +231,22 @@ public class ZeroMqSubscriber {
         }
     }
 
-    private void closeSocketQuietly() {
-        if (socket != null) {
+    private void closeSocketsQuietly() {
+        if (cppSocket != null) {
             try {
-                socket.close();
+                cppSocket.close();
             } catch (Exception ignored) {
                 // 关闭阶段忽略
             }
-            socket = null;
+            cppSocket = null;
+        }
+        if (pythonSocket != null) {
+            try {
+                pythonSocket.close();
+            } catch (Exception ignored) {
+                // 关闭阶段忽略
+            }
+            pythonSocket = null;
         }
         if (context != null) {
             try {

@@ -18,10 +18,16 @@ public class ZeroMqProperties {
     private boolean enabled = true;
 
     /**
-     * 订阅端连接地址，如 {@code tcp://127.0.0.1:5555}。
+     * 订阅端连接地址（C++ FLOW_AGG），如 {@code tcp://127.0.0.1:5555}。
      * 兼容旧字段 {@code bind-address}（历史命名，实际为 connect 地址）。
      */
     private String connectAddress = "tcp://127.0.0.1:5555";
+
+    /**
+     * Python AI_ALARM 发布端连接地址（独立端口，避免与 C++ PUB 冲突）。
+     * 如 {@code tcp://127.0.0.1:5556}。
+     */
+    private String pythonPubConnectAddress = "tcp://127.0.0.1:5556";
 
     /** @deprecated 兼容旧配置键，等同于 connectAddress */
     @Deprecated
@@ -40,7 +46,14 @@ public class ZeroMqProperties {
     private Dedup dedup = new Dedup();
     private Alarm alarm = new Alarm();
 
-    /** 获取实际连接地址（优先 connectAddress，回退 bindAddress） */
+    /** 获取 Python AI_ALARM 发布端连接地址 */
+    public String resolvedPythonPubConnectAddress() {
+        if (pythonPubConnectAddress != null && !pythonPubConnectAddress.isBlank()) {
+            return pythonPubConnectAddress;
+        }
+        return "tcp://127.0.0.1:5556";
+    }
+    /** 获取 C++ FLOW_AGG 连接地址（优先 connectAddress，回退 bindAddress） */
     public String resolvedConnectAddress() {
         if (connectAddress != null && !connectAddress.isBlank()) {
             return connectAddress;

@@ -14,7 +14,7 @@
 | 第一阶段 | Java 后端（鉴权、设备 CRUD、DMA 统计、压力配置、ZeroMQ 客户端） | ✅ 已完成 |
 | 第二阶段 | Vue 前端（登录/RBAC、GIS、看板、工单、台账） | ✅ 已完成 |
 | 第三阶段 | IoT 数据接入（MQTT、Modbus TCP、WebSocket 推送、异构入库） | ✅ 已完成 |
-| 第四阶段 | C++ 实时计算、Python AI 模块、应急调度 | ⏳ 待开发 |
+| 第四阶段 | C++ 实时计算 ✅ · Python AI ✅ · 应急调度 ⏳ | 进行中 |
 | 第五阶段 | 全局调优、双环境配置、数据库优化 | ⏳ 待开发 |
 
 详细任务清单见 [TODO.md](./TODO.md)。
@@ -40,7 +40,7 @@ SourcesCode/
 ├── java-backend/          # Spring Boot 后端（核心服务）
 ├── vue-frontend/          # Vue 3 前端
 ├── IOT-Simulate/          # Python IoT 设备模拟器（MQTT + Modbus TCP）
-├── ai-python/             # Python AI 模块（骨架，第四阶段开发）
+├── ai-python/             # Python AI 研判模块（Deepseek + ZeroMQ，第四阶段2）
 ├── Doc/                   # 各阶段完成文档
 ├── rebuild_database.sql   # 一键重建（检测清理 + 全量建表，推荐）
 ├── create_base.sql        # 历史增量脚本（基础表）
@@ -188,6 +188,6 @@ mvn clean package
 ## 注意事项
 
 1. **端口冲突**：若 8081 被占用，修改 `java-backend/src/main/resources/application.yml` 中 `server.port`，并同步更新 `vue-frontend/vite.config.ts` 代理地址。
-2. **ZeroMQ**：后端启动后会连接 `tcp://127.0.0.1:5555`；无 C++/Python 发布端时仅日志提示断连，不影响其他功能。
+2. **ZeroMQ**：Java 订阅 `5555`（C++ FLOW_AGG）与 `5556`（Python AI_ALARM）；无发布端时仅日志提示，不影响其他功能。
 3. **GIS 坐标**：当前为演示算法生成，非真实测绘数据。
 4. **生产环境**：务必修改 JWT Secret、数据库密码，并关闭 `AuthDataInitializer` 默认管理员逻辑。
