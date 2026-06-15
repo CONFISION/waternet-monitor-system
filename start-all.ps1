@@ -1,5 +1,5 @@
-# 智慧水务 — 一键启动（按联调顺序依次打开终端）
-# 顺序: PostgreSQL(前置) → IoT → Java → C++ → Python AI → Vue
+﻿# 智慧水务 — 一键启动（按联调顺序依次打开终端）
+# 顺序: PostgreSQL(前置) → IoT → Java → Python AI → C++ → Vue
 # 用法: 右键「使用 PowerShell 运行」或在项目根目录执行 .\start-all.ps1
 
 Set-Location $PSScriptRoot

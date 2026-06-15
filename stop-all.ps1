@@ -1,5 +1,5 @@
-# 智慧水务 — 一键停止（按与启动相反的顺序关闭终端进程树）
-# 顺序: Vue → Python AI → C++ → Java → IoT
+﻿# 智慧水务 — 一键停止（按与启动相反的顺序关闭终端进程树）
+# 顺序: Vue → C++ → Python AI → Java → IoT
 # 用法: .\stop-all.ps1
 
 Set-Location $PSScriptRoot
@@ -15,7 +15,7 @@ $state = Read-StackState
 $stopped = 0
 
 if ($state -and $state.services) {
-    $stopOrder = @{ vue = 0; ai = 1; cpp = 2; java = 3; iot = 4 }
+    $stopOrder = @{ vue = 0; cpp = 1; ai = 2; java = 3; iot = 4 }
     $list = @($state.services) | Sort-Object { if ($stopOrder.ContainsKey($_.name)) { $stopOrder[$_.name] } else { 99 } }
 
     foreach ($svc in $list) {
@@ -32,7 +32,7 @@ if ($state -and $state.services) {
 
 # 端口兜底（与启动顺序相反）
 Write-Host '清理常用服务端口 ...' -ForegroundColor DarkGray
-Stop-PortListeners -Ports @(5173, 5556, 5555, 8081, 5020, 1883)
+Stop-PortListeners -Ports @(5173, 5555, 5556, 8081, 5020, 1883)
 
 if (Test-Path $script:StackStateFile) {
     Remove-Item -LiteralPath $script:StackStateFile -Force

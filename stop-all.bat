@@ -1,5 +1,9 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-all.ps1"
-pause
+if errorlevel 1 (
+    echo.
+    echo [ERROR] stop-all.ps1 failed.
+    pause
+    exit /b 1
+)

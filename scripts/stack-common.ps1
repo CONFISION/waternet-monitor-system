@@ -1,4 +1,4 @@
-# 智慧水务联调栈 — 公共定义（启停脚本共用）
+﻿# 智慧水务联调栈 — 公共定义（启停脚本共用）
 $ErrorActionPreference = 'Stop'
 
 function Get-StackRoot {
@@ -38,6 +38,15 @@ function Get-StackServices {
         SkipIf       = $false
     })
 
+    $list.Add([ordered]@{
+        Name         = 'ai'
+        Title        = 'WaterNet [3/5] Python AI ZMQ:5556'
+        Dir          = (Join-Path $root 'ai-python')
+        Command      = $script:AiStartCommand
+        WaitAfterSec = 3
+        SkipIf       = $false
+    })
+
     $cppCmd = if ($cppReady) {
         '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; .\waternet_engine.exe'
     } else {
@@ -45,20 +54,11 @@ function Get-StackServices {
     }
     $list.Add([ordered]@{
         Name         = 'cpp'
-        Title        = 'WaterNet [3/5] C++ Engine ZMQ:5555'
+        Title        = 'WaterNet [4/5] C++ Engine ZMQ:5555'
         Dir          = (Join-Path $root 'cpp-engine\build')
         Command      = $cppCmd
         WaitAfterSec = 3
         SkipIf       = -not $cppReady
-    })
-
-    $list.Add([ordered]@{
-        Name         = 'ai'
-        Title        = 'WaterNet [4/5] Python AI ZMQ:5556'
-        Dir          = (Join-Path $root 'ai-python')
-        Command      = $script:AiStartCommand
-        WaitAfterSec = 3
-        SkipIf       = $false
     })
 
     $list.Add([ordered]@{
