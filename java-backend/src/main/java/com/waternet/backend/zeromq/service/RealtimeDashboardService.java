@@ -1,6 +1,7 @@
 package com.waternet.backend.zeromq.service;
 
 import com.waternet.backend.dma.service.DmaQueryService;
+import com.waternet.backend.emergency.service.BurstAutoDetectService;
 import com.waternet.backend.iot.dto.internal.NormalizedIotReading;
 import com.waternet.backend.iot.enums.IotAbnormalType;
 import com.waternet.backend.iot.enums.IotDataSource;
@@ -40,6 +41,7 @@ public class RealtimeDashboardService {
     private final ZmqJsonCodec jsonCodec;
     private final com.waternet.backend.iot.service.IotDeviceRegistryService deviceRegistry;
     private final DmaQueryService dmaQueryService;
+    private final BurstAutoDetectService burstAutoDetectService;
     private final ZeroMqProperties zmqProperties;
 
     /** 设备最新聚合读数缓存，key = deviceId */
@@ -118,6 +120,7 @@ public class RealtimeDashboardService {
                 existing.setIsAbnormal(true);
                 existing.setAbnormalType(message.getAbnormalType());
                 emitCppAbnormalAlarm(message);
+                burstAutoDetectService.onFlowAbnormal(message);
             }
             broadcastSnapshot();
             log.debug("FLOW_AGG 不覆盖 IoT 实测: deviceId={}", message.getDeviceId());
@@ -142,6 +145,7 @@ public class RealtimeDashboardService {
 
         if (Boolean.TRUE.equals(message.getIsAbnormal())) {
             emitCppAbnormalAlarm(message);
+            burstAutoDetectService.onFlowAbnormal(message);
         }
 
         broadcastSnapshot();

@@ -8,6 +8,7 @@ import com.waternet.backend.emergency.config.EmergencyProperties;
 import com.waternet.backend.emergency.dto.BurstPipeDto;
 import com.waternet.backend.emergency.dto.BurstSimulateRequest;
 import com.waternet.backend.emergency.dto.BurstSimulateResponse;
+import com.waternet.backend.emergency.dto.OutageNotifyDto;
 import com.waternet.backend.emergency.model.NetworkGraph;
 import com.waternet.backend.emergency.model.TopologyNode;
 import lombok.RequiredArgsConstructor;
@@ -78,8 +79,34 @@ public class BurstSimulateService {
                 .affectedDevices(plan.affectedDevices())
                 .outageScopes(plan.outageScopes())
                 .actionPlan(plan.actionPlan())
+                .outageNotifications(buildOutageNotifications(plan, deviceNames))
                 .remark(remark)
                 .build();
+    }
+
+    private List<OutageNotifyDto> buildOutageNotifications(BurstIsolationPlanner.PlanResult plan,
+                                                         Map<String, String> deviceNames) {
+        return plan.outageScopes().stream()
+                .map(scope -> {
+                    List<String> affected = plan.affectedDevices().stream()
+                            .filter(d -> "OUTAGE".equals(d.getStatus()) && scope.getZoneId().equals(d.getZoneId()))
+                            .map(d -> deviceNames.getOrDefault(d.getDeviceId(), d.getDeviceName()))
+                            .distinct()
+                            .toList();
+                    String area = scope.getZoneName() + " 停水节点 "
+                            + scope.getOutageNodeIds().size() + " 个";
+                    return OutageNotifyDto.builder()
+                            .zoneId(scope.getZoneId())
+                            .zoneName(scope.getZoneName())
+                            .affectedArea(area)
+                            .affectedDevices(affected)
+                            .notifyMessage("【停水通告】" + scope.getZoneName() + " 因爆管抢修，"
+                                    + affected.size() + " 个监测点所在片区将临时停水，请提前储水并关注恢复通知。")
+                            .priority(2)
+                            .build();
+                })
+                .filter(n -> !n.getAffectedDevices().isEmpty())
+                .toList();
     }
 
     private void validateBurstNodes(NetworkGraph graph, List<BurstPipeDto> burstPipes) {

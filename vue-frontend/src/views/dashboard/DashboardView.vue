@@ -1,30 +1,50 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import StatCard from '@/components/common/StatCard.vue'
 import FlowPressureChart from '@/components/monitor/FlowPressureChart.vue'
 import { useDashboardWs } from '@/composables/useDashboardWs'
-import { useAuthStore } from '@/stores/auth'
 import { fetchDeviceStatistics } from '@/api/device'
 import { fetchOrderStatistics } from '@/api/order'
 import { fetchZmqStatus } from '@/api/zmq'
+import type { ZeroMqStatusResponse } from '@/types/zmq'
 
 /** 系统首页：汇总 KPI + 实时流量压力看板 + 最近预警 */
-const auth = useAuthStore()
 const deviceStats = ref({ total: 0, online: 0, offline: 0 })
 const orderStats = ref({ total: 0, pending: 0, inProgress: 0, completed: 0 })
 const zmqConnected = ref(false)
 
 const { snapshot, connected, usePolling } = useDashboardWs()
 
+let zmqPollTimer: ReturnType<typeof setInterval> | null = null
+
+function resolveZmqConnected(status: ZeroMqStatusResponse | null): boolean {
+  if (!status?.enabled) return false
+  if (status.connected) return true
+  return status.listenerThreadAlive
+}
+
+async function refreshZmqStatus() {
+  try {
+    const status = await fetchZmqStatus()
+    zmqConnected.value = resolveZmqConnected(status)
+  } catch {
+    zmqConnected.value = false
+  }
+}
+
 onMounted(async () => {
-  const [device, order, zmq] = await Promise.allSettled([
+  const [device, order] = await Promise.allSettled([
     fetchDeviceStatistics(),
     fetchOrderStatistics(),
-    auth.hasPerm('api:zmq:status') ? fetchZmqStatus() : Promise.resolve(null),
   ])
   if (device.status === 'fulfilled') deviceStats.value = device.value
   if (order.status === 'fulfilled') orderStats.value = order.value
-  if (zmq.status === 'fulfilled' && zmq.value) zmqConnected.value = zmq.value.connected
+  await refreshZmqStatus()
+  zmqPollTimer = setInterval(refreshZmqStatus, 10_000)
+})
+
+onUnmounted(() => {
+  if (zmqPollTimer) clearInterval(zmqPollTimer)
 })
 </script>
 

@@ -47,6 +47,16 @@ export interface EmergencyAction {
   priority: number
 }
 
+/** 停水通知范围 */
+export interface OutageNotify {
+  zoneId: number
+  zoneName: string
+  affectedArea: string
+  affectedDevices: string[]
+  notifyMessage: string
+  priority: number
+}
+
 /** 应急推演响应 */
 export interface BurstSimulateResponse {
   burstCount: number
@@ -61,5 +71,17 @@ export interface BurstSimulateResponse {
   affectedDevices: AffectedDevice[]
   outageScopes: OutageScope[]
   actionPlan: EmergencyAction[]
+  outageNotifications: OutageNotify[]
   remark: string
+}
+
+/** 当前爆管应急态势 */
+export interface EmergencyActiveState {
+  active: boolean
+  triggerSource?: string
+  triggerDeviceId?: string
+  triggerDeviceName?: string
+  abnormalType?: string
+  detectedAt?: string
+  simulation?: BurstSimulateResponse
 }

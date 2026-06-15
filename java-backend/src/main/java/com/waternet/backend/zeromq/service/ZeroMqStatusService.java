@@ -53,9 +53,12 @@ public class ZeroMqStatusService {
     }
 
     public ZeroMqStatusResponse buildStatus() {
+        boolean linkUp = properties.isEnabled()
+                && listenerThreadAlive.get()
+                && (connected.get() || lastMessageTime.get() != null);
         return ZeroMqStatusResponse.builder()
                 .enabled(properties.isEnabled())
-                .connected(connected.get())
+                .connected(linkUp)
                 .connectAddress(properties.resolvedConnectAddress())
                 .subscribedTopics(List.of(
                         properties.getTopic().getCppFlowAgg(),

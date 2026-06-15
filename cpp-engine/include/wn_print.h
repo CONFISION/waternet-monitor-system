@@ -22,6 +22,21 @@
 #include <format>
 #include <string>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+/** Windows 控制台设为 UTF-8，与一键启停脚本 chcp 65001 一致，避免中文日志乱码 */
+inline void wn_init_console_utf8() {
+#ifdef _WIN32
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+#endif
+}
+
 /**
  * @brief  带换行的格式化输出（替代 std::println）
  *

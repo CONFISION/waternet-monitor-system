@@ -111,6 +111,8 @@ std::string cfg_get(const std::unordered_map<std::string, std::string>& cfg,
 // ============================================================
 
 int main() {
+    wn_init_console_utf8();
+
     println("================================================================");
     println(" WaterNet C++ 实时计算引擎 v1.0");
     println(" 功能：声波降噪 / 水力平差 / EPANET 仿真 / ZeroMQ 推送");

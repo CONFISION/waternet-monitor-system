@@ -45,5 +45,9 @@ public class BurstSimulateResponse {
     @Builder.Default
     private List<EmergencyActionDto> actionPlan = new ArrayList<>();
 
+    /** 停水通知范围与客服播报建议 */
+    @Builder.Default
+    private List<OutageNotifyDto> outageNotifications = new ArrayList<>();
+
     private String remark;
 }

@@ -116,7 +116,9 @@ public class ZeroMqSubscriber {
                 statusService.markDisconnected(ex.getMessage());
             } finally {
                 closeSocketsQuietly();
-                statusService.markDisconnected("连接已关闭");
+                if (shutdown.get()) {
+                    statusService.markDisconnected("服务已关闭");
+                }
             }
 
             if (shutdown.get()) {

@@ -212,6 +212,7 @@ public class AuthDataInitializer implements CommandLineRunner {
                 "api:dma:balance-trend", "api:dma:config-view",
                 "api:pressure:global-view", "api:pressure:zone-view", "api:pressure:zone-list",
                 "api:zmq:dashboard",
+                "api:zmq:status",
                 "api:iot:status", "api:iot:timeseries",
                 "api:order:page", "api:order:view", "api:order:device-list", "api:order:statistics",
                 "api:emergency:simulate"

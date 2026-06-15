@@ -153,7 +153,7 @@ public class BurstIsolationPlanner {
                 .count();
         int served = Math.max(0, deviceTotal - unserved);
 
-        List<EmergencyActionDto> actions = buildActionPlan(closedValves, graph, devices, burstPipes);
+        List<EmergencyActionDto> actions = buildActionPlan(closedValves, graph, devices, burstPipes, scopes);
 
         return new PlanResult(closedValves, segments, devices, scopes, actions, served, unserved);
     }
@@ -252,7 +252,8 @@ public class BurstIsolationPlanner {
     private List<EmergencyActionDto> buildActionPlan(Set<Integer> closedValves,
                                                      NetworkGraph graph,
                                                      List<AffectedDeviceDto> devices,
-                                                     List<BurstPipeDto> burstPipes) {
+                                                     List<BurstPipeDto> burstPipes,
+                                                     List<OutageScopeDto> scopes) {
         List<EmergencyActionDto> actions = new ArrayList<>();
         for (Integer valveId : closedValves) {
             TopologyValve valve = graph.getValves().get(valveId);
@@ -260,26 +261,31 @@ public class BurstIsolationPlanner {
             actions.add(EmergencyActionDto.builder()
                     .actionType("VALVE_CLOSE")
                     .title("关闭阀门 " + label)
-                    .detail("隔离爆管上游，防止扩大停水范围")
+                    .detail("自动推荐最优关阀组合，隔离爆管上游并最小化停水范围")
                     .priority(1)
                     .build());
         }
-        long outageCount = devices.stream().filter(d -> "OUTAGE".equals(d.getStatus())).count();
-        if (outageCount > 0) {
-            actions.add(EmergencyActionDto.builder()
-                    .actionType("OUTAGE_NOTIFY")
-                    .title("发布停水通告")
-                    .detail("预计影响 " + outageCount + " 台监测设备所在用户片区，请通知属地客服与抢修班组")
-                    .priority(2)
-                    .build());
+        for (OutageScopeDto scope : scopes) {
+            long outageCount = devices.stream()
+                    .filter(d -> "OUTAGE".equals(d.getStatus()) && scope.getZoneId().equals(d.getZoneId()))
+                    .count();
+            if (outageCount > 0) {
+                actions.add(EmergencyActionDto.builder()
+                        .actionType("OUTAGE_NOTIFY")
+                        .title("停水通知：" + scope.getZoneName())
+                        .detail("影响节点 " + scope.getOutageNodeIds().size() + " 个、监测设备 "
+                                + outageCount + " 台，请推送客服短信与抢修班组")
+                        .priority(2)
+                        .build());
+            }
         }
         for (BurstPipeDto burst : burstPipes) {
             actions.add(EmergencyActionDto.builder()
                     .actionType("REPAIR_PRIORITY")
-                    .title("抢修优先级：爆管 " + burst.getFromNode() + " → " + burst.getToNode())
+                    .title("抢修方案：爆管 " + burst.getFromNode() + " → " + burst.getToNode())
                     .detail("管径 "
                             + (burst.getDiameterMm() != null ? burst.getDiameterMm() + "mm" : "未知")
-                            + "，建议优先开挖复核并更换管段")
+                            + "，建议开挖更换管段并同步压力复测")
                     .priority(burst.getPriority() != null ? burst.getPriority() : 1)
                     .build());
         }
