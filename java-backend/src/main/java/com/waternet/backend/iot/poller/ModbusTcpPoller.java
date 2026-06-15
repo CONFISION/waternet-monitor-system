@@ -129,8 +129,9 @@ public class ModbusTcpPoller {
                 return false;
             }
 
-            int flowRaw = registers[0].getValue();
-            int pressRaw = registers[1].getValue();
+            // Modbus 保持寄存器为 uint16；j2mod 可能以有符号 int 返回，须掩码还原
+            int flowRaw = registers[0].getValue() & 0xFFFF;
+            int pressRaw = registers[1].getValue() & 0xFFFF;
 
             NormalizedIotReading reading = validationService.normalizeModbus(device, flowRaw, pressRaw);
             return ingestService.ingest(reading);

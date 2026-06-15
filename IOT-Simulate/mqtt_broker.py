@@ -14,11 +14,11 @@ from typing import Callable
 
 logger = logging.getLogger(__name__)
 
-# MQTT 控制包类型（高 4 位）
+# MQTT 控制包类型（高 4 位）；SUBSCRIBE 固定头含 QoS1，比较时只取高 4 位
 _CONNECT = 0x10
 _CONNACK = 0x20
 _PUBLISH = 0x30
-_SUBSCRIBE = 0x82
+_SUBSCRIBE = 0x80
 _SUBACK = 0x90
 _PINGREQ = 0xC0
 _PINGRESP = 0xD0
@@ -127,6 +127,8 @@ class _ClientSession:
 
         if packet_type == _CONNECT:
             self._handle_connect(payload)
+        elif packet_type == _CONNACK:
+            pass  # 本节点为 Broker，不处理 CONNACK
         elif packet_type == _PUBLISH:
             self._handle_publish(packet[0], payload)
         elif packet_type == _SUBSCRIBE:

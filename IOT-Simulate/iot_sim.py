@@ -31,8 +31,7 @@ from datetime import datetime
 
 import paho.mqtt.client as mqtt
 from pymodbus.server import StartTcpServer
-from pymodbus.simulator import SimData, SimDevice
-from pymodbus.simulator.simutils import DataType
+from pymodbus.simulator import DataType, SimData, SimDevice
 
 from mqtt_broker import MinimalMqttBroker
 from sim_config import (
@@ -69,7 +68,7 @@ logger = logging.getLogger("iot_sim")
 # 全局停止标志
 _STOP = threading.Event()
 
-# Modbus SimData 引用：unit_id -> SimData（供刷新线程直接更新寄存器值）
+# unit_id -> SimData 引用（保持对象引用，通过原地修改 values 列表更新寄存器）
 _modbus_simdata: dict[int, SimData] = {}
 
 
@@ -179,10 +178,11 @@ def _mqtt_publisher_loop(spec_mqtt_client_id: str, device_type: str, label: str)
 
 
 def _init_modbus_devices() -> list[SimDevice]:
-    """为每个 Modbus 从站单元创建 SimDevice（保持寄存器 HR[0..1]）。"""
+    """为每个 Modbus 从站单元创建 SimDevice（HR[0]=流量, HR[1]=压力）。"""
     devices: list[SimDevice] = []
     for spec in MODBUS_DEVICES:
-        simdata = SimData(address=0, count=2, values=[0, 0], datatype=DataType.REGISTERS)
+        # UINT16：流量 raw 最大 500×100=50000，须用无符号 16 位（REGISTERS 为有符号 int16 会溢出崩溃）
+        simdata = SimData(address=0, count=2, values=[0, 0], datatype=DataType.UINT16)
         _modbus_simdata[spec.unit_id] = simdata
         devices.append(SimDevice(id=spec.unit_id, simdata=[simdata]))
         logger.info("Modbus 从站已注册: unitId=%d, %s", spec.unit_id, spec.label)
@@ -190,25 +190,44 @@ def _init_modbus_devices() -> list[SimDevice]:
 
 
 def _modbus_register_updater() -> None:
-    """周期性刷新 Modbus 保持寄存器中的流量/压力模拟值。"""
+    """周期性刷新 Modbus 保持寄存器，按分区生成物理合理的流量值。
+
+    每个分区 3 台设备顺序为 [进水表, 末梢表A, 末梢表B]。
+    进水量 = 末梢A + 末梢B + 漏损（5~20%），保证产销差率在正常范围 5~20%。
+    """
     logger.info("Modbus 寄存器刷新线程已启动，周期=%ds", PUBLISH_INTERVAL_SEC)
 
     while not _STOP.is_set():
-        for spec in MODBUS_DEVICES:
-            flow = _gen_flow()
-            press = _gen_pressure()
-            flow_raw = int(round(flow * MODBUS_FLOW_SCALE))
-            press_raw = int(round(press * MODBUS_PRESS_SCALE))
-            _modbus_simdata[spec.unit_id].values = [flow_raw, press_raw]
-            logger.info(
-                "[%s] 寄存器更新 unitId=%d flow=%.2f press=%.3f (raw=%d,%d)",
-                spec.label,
-                spec.unit_id,
-                flow,
-                press,
-                flow_raw,
-                press_raw,
+        # MODBUS_DEVICES 每 3 台为一个分区：[IN, TA, TB]
+        for i in range(0, len(MODBUS_DEVICES), 3):
+            zone_specs = MODBUS_DEVICES[i : i + 3]
+            if len(zone_specs) < 3:
+                break
+
+            in_spec, ta_spec, tb_spec = zone_specs
+
+            ta_flow = _gen_flow()
+            tb_flow = _gen_flow()
+            leakage_rate = random.uniform(0.05, 0.20)
+            in_flow = _clamp(
+                round((ta_flow + tb_flow) / (1.0 - leakage_rate), 2),
+                FLOW_MIN,
+                FLOW_MAX,
             )
+
+            for spec, flow in ((in_spec, in_flow), (ta_spec, ta_flow), (tb_spec, tb_flow)):
+                press = _gen_pressure()
+                flow_raw = int(round(flow * MODBUS_FLOW_SCALE))
+                press_raw = int(round(press * MODBUS_PRESS_SCALE))
+                # 原地修改列表元素，保持服务器持有的对象引用不变
+                simdata = _modbus_simdata[spec.unit_id]
+                simdata.values[0] = flow_raw
+                simdata.values[1] = press_raw
+                logger.info(
+                    "[%s] 寄存器更新 unitId=%d flow=%.2f press=%.3f (raw=%d,%d)",
+                    spec.label, spec.unit_id, flow, press, flow_raw, press_raw,
+                )
+
         _STOP.wait(PUBLISH_INTERVAL_SEC)
 
     logger.info("Modbus 寄存器刷新线程已停止")
@@ -218,7 +237,7 @@ def _run_modbus_server(devices: list[SimDevice]) -> None:
     """在独立线程中启动 Modbus TCP 从站（阻塞调用）。"""
     logger.info("Modbus TCP 从站启动: %s:%d", MODBUS_HOST, MODBUS_PORT)
     try:
-        StartTcpServer(devices, address=(MODBUS_HOST, MODBUS_PORT))
+        StartTcpServer(context=devices, address=(MODBUS_HOST, MODBUS_PORT))
     except Exception as exc:
         if not _STOP.is_set():
             logger.error("Modbus TCP 从站异常退出: %s", exc)

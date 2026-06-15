@@ -2,6 +2,7 @@ package com.waternet.backend.zeromq.service;
 
 import com.waternet.backend.iot.dto.internal.NormalizedIotReading;
 import com.waternet.backend.iot.enums.IotAbnormalType;
+import com.waternet.backend.zeromq.config.ZeroMqProperties;
 import com.waternet.backend.zeromq.dto.message.AiAlarmMessage;
 import com.waternet.backend.zeromq.dto.message.FlowAggMessage;
 import com.waternet.backend.zeromq.dto.response.DashboardSnapshotResponse;
@@ -35,6 +36,7 @@ public class RealtimeDashboardService {
     private final DashboardWebSocketHandler webSocketHandler;
     private final ZmqJsonCodec jsonCodec;
     private final com.waternet.backend.iot.service.IotDeviceRegistryService deviceRegistry;
+    private final ZeroMqProperties zmqProperties;
 
     /** 设备最新聚合读数缓存，key = deviceId */
     private final ConcurrentHashMap<String, DashboardSnapshotResponse.DeviceReading> readingCache =
@@ -43,6 +45,9 @@ public class RealtimeDashboardService {
     /** 最近预警事件（FIFO，上限 50 条） */
     private final ConcurrentLinkedDeque<DashboardSnapshotResponse.AlarmEvent> alarmEvents =
             new ConcurrentLinkedDeque<>();
+
+    /** 同设备同类型预警去重（key → 上次推送时间） */
+    private final ConcurrentHashMap<String, LocalDateTime> recentAlarmDedup = new ConcurrentHashMap<>();
 
     /**
      * 更新 IoT 原始读数缓存并推送看板（MQTT / Modbus 入库成功后调用）。
@@ -67,21 +72,24 @@ public class RealtimeDashboardService {
         readingCache.put(reading.getDeviceId(), snapshot);
 
         if (reading.isAbnormal() && !IotAbnormalType.NONE.getCode().equals(reading.getAbnormalType())) {
-            alarmEvents.addFirst(DashboardSnapshotResponse.AlarmEvent.builder()
-                    .eventType("IOT_ABNORMAL")
-                    .msgId(reading.getDeviceId() + "-" + reading.getCollectTime())
-                    .deviceId(reading.getDeviceId())
-                    .zoneId(reading.getZoneId())
-                    .title("IoT 传感异常")
-                    .description("异常类型: " + reading.getAbnormalType()
-                            + "，flow=" + reading.getFlowValue()
-                            + "，press=" + reading.getPressValue()
-                            + "，noiseDb=" + reading.getNoiseDb())
-                    .eventTime(reading.getCollectTime())
-                    .receivedAt(LocalDateTime.now())
-                    .orderCreated(false)
-                    .build());
-            trimAlarmEvents();
+            String dedupKey = "IOT:" + reading.getDeviceId() + ":" + reading.getAbnormalType();
+            if (shouldEmitAlarm(dedupKey)) {
+                alarmEvents.addFirst(DashboardSnapshotResponse.AlarmEvent.builder()
+                        .eventType("IOT_ABNORMAL")
+                        .msgId(reading.getDeviceId() + "-" + reading.getCollectTime())
+                        .deviceId(reading.getDeviceId())
+                        .zoneId(reading.getZoneId())
+                        .title("IoT 传感异常")
+                        .description("异常类型: " + reading.getAbnormalType()
+                                + "，flow=" + reading.getFlowValue()
+                                + "，press=" + reading.getPressValue()
+                                + "，noiseDb=" + reading.getNoiseDb())
+                        .eventTime(reading.getCollectTime())
+                        .receivedAt(LocalDateTime.now())
+                        .orderCreated(false)
+                        .build());
+                trimAlarmEvents();
+            }
         }
 
         broadcastSnapshot();
@@ -108,20 +116,23 @@ public class RealtimeDashboardService {
         readingCache.put(message.getDeviceId(), reading);
 
         if (Boolean.TRUE.equals(message.getIsAbnormal())) {
-            alarmEvents.addFirst(DashboardSnapshotResponse.AlarmEvent.builder()
-                    .eventType("CPP_ABNORMAL")
-                    .msgId(message.getMsgId())
-                    .deviceId(message.getDeviceId())
-                    .zoneId(message.getZoneId())
-                    .title("流量/压力异常信号")
-                    .description("异常类型: " + message.getAbnormalType()
-                            + "，avgFlow=" + message.getAvgFlow()
-                            + "，avgPress=" + message.getAvgPress())
-                    .eventTime(message.getCollectTime())
-                    .receivedAt(LocalDateTime.now())
-                    .orderCreated(false)
-                    .build());
-            trimAlarmEvents();
+            String dedupKey = "CPP:" + message.getDeviceId() + ":" + message.getAbnormalType();
+            if (shouldEmitAlarm(dedupKey)) {
+                alarmEvents.addFirst(DashboardSnapshotResponse.AlarmEvent.builder()
+                        .eventType("CPP_ABNORMAL")
+                        .msgId(message.getMsgId())
+                        .deviceId(message.getDeviceId())
+                        .zoneId(message.getZoneId())
+                        .title("流量/压力异常信号")
+                        .description("异常类型: " + message.getAbnormalType()
+                                + "，avgFlow=" + message.getAvgFlow()
+                                + "，avgPress=" + message.getAvgPress())
+                        .eventTime(message.getCollectTime())
+                        .receivedAt(LocalDateTime.now())
+                        .orderCreated(false)
+                        .build());
+                trimAlarmEvents();
+            }
         }
 
         broadcastSnapshot();
@@ -172,6 +183,22 @@ public class RealtimeDashboardService {
         while (alarmEvents.size() > MAX_ALARM_EVENTS) {
             alarmEvents.removeLast();
         }
+    }
+
+    /**
+     * 同一设备同一异常类型在配置窗口内只推送一次预警，避免轮询刷屏。
+     */
+    private boolean shouldEmitAlarm(String dedupKey) {
+        int windowMinutes = zmqProperties.getAlarm().getDuplicateWindowMinutes();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime windowStart = now.minusMinutes(windowMinutes);
+
+        LocalDateTime last = recentAlarmDedup.get(dedupKey);
+        if (last != null && !last.isBefore(windowStart)) {
+            return false;
+        }
+        recentAlarmDedup.put(dedupKey, now);
+        return true;
     }
 
     private void broadcastSnapshot() {

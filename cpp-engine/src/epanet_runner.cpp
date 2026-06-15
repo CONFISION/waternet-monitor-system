@@ -123,8 +123,14 @@ SimulationResult EpanetProject::run_hydraulics() {
         return result;
     }
 
-    // 初始化水力计算
-    int err = EN_initH(impl_->handle, EN_SAVE);
+    // EPANET 2.2 要求：EN_openH → EN_initH → EN_runH → EN_nextH → EN_closeH
+    int err = EN_openH(impl_->handle);
+    if (err > 100) {
+        result.message = std::format("EN_openH 失败，错误码: {}", err);
+        return result;
+    }
+
+    err = EN_initH(impl_->handle, EN_SAVE);
     if (err > 100) {
         result.message = std::format("EN_initH 失败，错误码: {}", err);
         return result;
@@ -141,6 +147,8 @@ SimulationResult EpanetProject::run_hydraulics() {
         }
         err = EN_nextH(impl_->handle, &dt);
     } while (dt > 0);
+
+    EN_closeH(impl_->handle);
 
     // 提取节点结果
     int node_count = 0;
@@ -286,7 +294,8 @@ SimulationResult run_simulation(const EpanetConfig&       cfg,
                 return result;
             }
             // EPANET 运行但未产生有效结果，回退
-            println("[EpanetRunner] WARN EPANET 结果为空，切换 Fallback");
+            println("[EpanetRunner] WARN EPANET 未产出有效结果: {}，切换 Fallback",
+                         result.message);
         } catch (const std::exception& ex) {
             println("[EpanetRunner] WARN EPANET 异常: {}，切换 Hardy-Cross Fallback",
                          ex.what());
@@ -391,10 +400,10 @@ Auto-generated: cpp-engine/epanet/demo.inp
  P-4-6      DC02-PA   DC03-PA     380     100       0.26
 
 [TIMES]
- Duration         1:00
- Hydraulic Step   0:05
- Pattern Step     1:00
- Start ClockTime  0:00 AM
+ Duration           1:00
+ Hydraulic Timestep 0:05
+ Pattern Timestep   1:00
+ Start ClockTime    0:00 AM
 
 [OPTIONS]
  Units            CMH

@@ -75,10 +75,24 @@ public class IotDemoDataInitializer implements CommandLineRunner {
     private void seedOrUpdateDevice(IotDemoSeedCatalog.DeviceSpec spec, int zoneId) {
         PipeDevice existing = deviceMapper.selectById(spec.deviceId());
         if (existing != null) {
+            boolean changed = false;
             if (existing.getDeviceName() == null || existing.getDeviceName().isBlank()) {
                 existing.setDeviceName(spec.deviceName());
+                changed = true;
+            }
+            if (!Boolean.TRUE.equals(existing.getDeviceStatus())) {
+                existing.setDeviceStatus(true);
+                changed = true;
+            }
+            if (spec.isMqttTelemetry()
+                    && (existing.getMqttClientid() == null
+                    || !spec.mqttClientId().equalsIgnoreCase(existing.getMqttClientid()))) {
+                existing.setMqttClientid(spec.mqttClientId());
+                changed = true;
+            }
+            if (changed) {
                 deviceMapper.updateById(existing);
-                log.info("演示设备名称已补全: {} → {}", spec.deviceId(), spec.deviceName());
+                log.info("演示设备元数据已同步: deviceId={}", spec.deviceId());
             }
             return;
         }

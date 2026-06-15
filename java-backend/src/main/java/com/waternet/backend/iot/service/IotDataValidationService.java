@@ -216,6 +216,11 @@ public class IotDataValidationService {
     private AbnormalResult detectFlowPressAbnormal(BigDecimal flow, BigDecimal press) {
         IotProperties.Threshold threshold = properties.getThreshold();
 
+        // 压力为 0 表示设备未上报/寄存器未初始化，不应触发 PRESS_LOW 刷屏
+        if (press != null && press.compareTo(BigDecimal.ZERO) == 0) {
+            return new AbnormalResult(false, IotAbnormalType.NONE.getCode());
+        }
+
         if (press != null) {
             if (press.compareTo(BigDecimal.valueOf(threshold.getPressLow())) < 0) {
                 return new AbnormalResult(true, IotAbnormalType.PRESS_LOW.getCode());
