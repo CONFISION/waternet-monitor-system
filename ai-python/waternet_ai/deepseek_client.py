@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 # Deepseek 系统提示词：约束输出 JSON 结构，便于程序解析
 _SYSTEM_PROMPT = """你是供水管网漏损研判专家。根据 C++ 引擎聚合的流量/压力数据及异常标记，
-输出严格的 JSON（不要 Markdown 代码块），字段如下：
+输出严格的 JSON（不要 Markdown 代码块，不要除JSON以外的任何输出，不要任何解释），字段如下：
 {
   "leakLevel": 1到3的整数（1=一般，2=较重，3=严重）,
   "confidence": 0.00到1.00的小数,
@@ -104,7 +104,9 @@ class DeepseekClient:
             ],
             "response_format": {"type": "json_object"},
             "temperature": 0.2,
-            "max_tokens": 512,
+            # 这里的输出 JSON 很短，但部分模型会把 token 花在 reasoning_content 上，
+            # 导致 content 为空或输出不完整；给更充足的 token 预算以降低截断概率。
+            "max_tokens": 1024,
         }
 
         try:
@@ -117,8 +119,13 @@ class DeepseekClient:
             response = client.post("/chat/completions", json=payload)
             response.raise_for_status()
             body = response.json()
-            content = body["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
+            content = self._extract_message_content(body)
+            try:
+                parsed = self._coerce_json_object(content)
+            except json.JSONDecodeError as exc:
+                # content 可能是被截断的不完整 JSON；尝试从 reasoning_content / 原始响应中再提取一次
+                fallback_text = self._extract_reasoning_or_text(body, response.text)
+                parsed = self._coerce_json_object(fallback_text)
             return self._parse_judgment(parsed, message)
         except httpx.HTTPStatusError as exc:
             logger.error(
@@ -127,9 +134,109 @@ class DeepseekClient:
                 exc.response.text[:200],
             )
         except (httpx.RequestError, KeyError, json.JSONDecodeError, ValueError) as exc:
-            logger.error("Deepseek 调用或响应解析失败: %s", exc)
+            # 这里最常见原因是：响应体为空 / 非 JSON / content 不是 JSON（比如被 ``` 包裹或返回了自然语言）
+            # 记录更多上下文，便于定位（但避免把整段输出刷屏）
+            try:
+                resp_text = response.text  # type: ignore[name-defined]
+            except Exception:
+                resp_text = ""
+            logger.error(
+                "Deepseek 调用或响应解析失败: %s; response_text=%s",
+                exc,
+                (resp_text[:500] if resp_text else "（空）"),
+            )
 
         return None
+
+    @staticmethod
+    def _extract_message_content(body: dict[str, Any]) -> Any:
+        """
+        从 OpenAI 兼容 Chat Completions 响应中提取 content。
+
+        Deepseek 在异常场景可能返回 {"error": ...} 或 content 为空。
+        """
+        if "error" in body and body["error"]:
+            raise ValueError(f"Deepseek 返回 error: {body['error']}")
+        choices = body.get("choices")
+        if not choices:
+            raise ValueError(f"Deepseek 返回 choices 为空: keys={list(body.keys())}")
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        if not isinstance(message, dict):
+            raise ValueError("Deepseek 返回 message 结构异常")
+        # content 可能是 str，也可能为空/None；保持原样交给后续处理
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            return content
+        # 一些返回会把主要文本放到 reasoning_content，而 content 为空
+        reasoning = message.get("reasoning_content")
+        if isinstance(reasoning, str) and reasoning.strip():
+            return reasoning
+        return content
+
+    @staticmethod
+    def _extract_reasoning_or_text(body: dict[str, Any], response_text: str) -> str:
+        """用于解析失败时的兜底提取，尽量提供一段可解析的文本。"""
+        try:
+            choices = body.get("choices") or []
+            if choices and isinstance(choices[0], dict):
+                message = choices[0].get("message")
+                if isinstance(message, dict):
+                    for k in ("reasoning_content", "content"):
+                        v = message.get(k)
+                        if isinstance(v, str) and v.strip():
+                            return v
+        except Exception:
+            pass
+        return response_text or ""
+
+    @staticmethod
+    def _coerce_json_object(content: Any) -> dict[str, Any]:
+        """
+        将模型返回的 content 尽可能解析为 JSON object(dict)。
+
+        兼容：
+        - content 直接是 dict
+        - content 是 JSON 字符串
+        - content 被 ``` / ```json 包裹
+        - content 前后有噪声文本：尝试截取首个 '{' 到最后一个 '}' 解析
+        """
+        if isinstance(content, dict):
+            return content
+        if content is None:
+            raise ValueError("Deepseek message.content 为 None")
+        if not isinstance(content, str):
+            raise ValueError(f"Deepseek message.content 类型异常: {type(content)!r}")
+
+        text = content.strip()
+        if not text:
+            raise ValueError("Deepseek message.content 为空字符串")
+
+        # 去掉 Markdown 代码块包裹（即使系统提示要求不要，仍可能出现）
+        if text.startswith("```"):
+            lines = text.splitlines()
+            # ``` 或 ```json
+            if len(lines) >= 2 and lines[0].startswith("```"):
+                # 去尾部 ```
+                if lines[-1].strip().startswith("```"):
+                    text = "\n".join(lines[1:-1]).strip()
+                else:
+                    text = "\n".join(lines[1:]).strip()
+
+        # 先直接解析
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            # 再尝试截取 JSON 子串
+            start = text.find("{")
+            end = text.rfind("}")
+            if start != -1 and end != -1 and end > start:
+                parsed = json.loads(text[start : end + 1])
+            else:
+                raise
+
+        if not isinstance(parsed, dict):
+            raise ValueError(f"Deepseek 返回非 JSON object: {type(parsed)!r}")
+        return parsed
 
     @staticmethod
     def _build_user_prompt(
